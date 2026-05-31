@@ -114,7 +114,7 @@ To maintain a clean tracking environment for development, all project elements a
   * `linux_a7/` : Contains the application layer running on embedded Linux.
     * `linux_a7/backend_daemon/` : Written in **Rust**. The central engine controlling data orchestration, OpenAMP `/dev/` node polling, the WebSocket server, and cloud connectivity lines.
     * `linux_a7/ui_layer/` : Embedded user interface utilizing the **Slint (Rust)** framework running directly over the Linux framebuffer (`/dev/fb0`) for maximum memory safety and low-overhead performance.
-* **Project Tracking Board Platform:** `[PASTE_YOUR_PUBLIC_PROJECT_BOARD_LINK_HERE]`
+* **Project Tracking Board Platform:** `https://github.com/users/CiprianTiro/projects/1/views/1`
   * Hosted at the user profile level to manage agile sprints, milestones, and issues seamlessly.
 
 ---
