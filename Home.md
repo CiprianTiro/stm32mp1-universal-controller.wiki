@@ -126,3 +126,5 @@ To maintain a clean tracking environment for development, all project elements a
 
 ## 🗓️ 9. Project Tracking
 * **Master Schedule:** [[Project-Schedule]]
+* **Live Agile Kanban Board:** [Agile Sprint Kanban Platform](https://github.com/users/CiprianTiro/projects/1)
+    * *Note: Please ensure you are logged into GitHub to view the project tracking pipelines across Sprint 1, 2, and 3 deliverables.*
