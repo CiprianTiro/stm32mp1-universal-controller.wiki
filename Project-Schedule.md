@@ -13,13 +13,17 @@
 ## 🏃‍♂️ Sprint 1 Detail Tracking
 
 ### Active Deliverables (Issues)
-* **Sprint 1 - Task 1: Setup Base Yocto Layer Environment for STM32MP157F-DK2**
+* **Sprint 1 - Task 1: Base Yocto OS Setup for Hardware**
   * **Assignee:** [Ciprian Tironeac]
   * **Status:** In Progress
-  * **Definition of Done (DoD):** The Yocto build completes successfully using `meta-st-stm32mp` without errors, produces a flashable image format, and the board successfully boots to a Linux terminal prompt over a serial debug connection.
+  * **DoD:** Bitbake generates a working .sdcard image, and the physical STM32 board successfully boots to a login prompt over a serial debug channel.
   
-* **Sprint 1 - Task 2: Establish Basic OpenAMP / RPMsg Echo Channel**
+* **Sprint 1 - Task 2: Port and Verify the OS Image on QEMU Simulation**
   * **Assignee:** [Ciprian Tironeac]
   * **Status:** Scheduled
-  * **Definition of Done (DoD):** Coprocessor firmware compiles cleanly via STM32CubeIDE in C, loads onto the Cortex-M4 via the Linux `remoteproc` subsystem, correctly instantiates the virtual `/dev/ttyRPMSG0` node, and echoes back test strings sent from userspace.
-  * **Blockers:** Dependent on completion of basic kernel boot execution (Task 1).
+  * **DoD:** The Yocto build targets an emulated machine layout profile and successfully launches a local operating system instance using the native `runqemu` command.
+
+* **Sprint 1 - Task 3: Setup Automated Local Test Execution**
+  * **Assignee:** [Ciprian Tironeac]
+  * **Status:** Scheduled
+  * **DoD:** A localized automation script successfully kicks off the bitbake execution, launches QEMU headlessly, runs system environment verification tests, and returns a clean pass/fail log output.
