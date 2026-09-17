@@ -17,13 +17,14 @@
   * **Assignee:** [Ciprian Tironeac]
   * **Status:** In Progress
   * **DoD:** Bitbake generates a working .sdcard image, and the physical STM32 board successfully boots to a login prompt over a serial debug channel.
-  
+  * **Note:** Production root access is now in place ahead of the first real boot: debug-tweaks (blank-password root) is disabled on the hardware build, replaced with key-only SSH root login (`ssh-root-key` recipe + `PermitRootLogin prohibit-password`). Still pending: the hardware build itself has not been run yet (`yocto_layers/build/` doesn't exist), so the physical boot DoD is not yet met.
+
 * **Sprint 1 - Task 2: Port and Verify the OS Image on QEMU Simulation**
   * **Assignee:** [Ciprian Tironeac]
-  * **Status:** Scheduled
+  * **Status:** ✅ Done
   * **DoD:** The Yocto build targets an emulated machine layout profile and successfully launches a local operating system instance using the native `runqemu` command.
 
 * **Sprint 1 - Task 3: Setup Automated Local Test Execution**
   * **Assignee:** [Ciprian Tironeac]
-  * **Status:** Scheduled
+  * **Status:** ✅ Done
   * **DoD:** A localized automation script successfully kicks off the bitbake execution, launches QEMU headlessly, runs system environment verification tests, and returns a clean pass/fail log output.
