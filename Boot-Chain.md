@@ -46,6 +46,28 @@ graph TD
 
 **Legend:** green = working today (ST's stock boot chain, plus key-only root SSH). Grey dashed = planned Rust/M4 work, not yet built ([#10](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/10), [#11](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/11), [#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12)). Orange dashed = the network-boot path ([#7](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/7)) — note it never touches board storage; only `BootROM` → `TF-A` → `U-Boot` do, which is exactly why TFTP can't be the initial flashing step.
 
+## 🔐 Application layer: startup, isolation, and trust
+
+**It does not start from U-Boot.** U-Boot's job ends the moment it jumps to the kernel — it has no concept of userspace. The real chain is:
+
+```
+U-Boot → kernel boots → kernel execs PID 1 (systemd) → systemd starts units in dependency order → the app is one of those units
+```
+
+`backend_daemon` and the Slint UI each get packaged with their own systemd `.service` unit by their bitbake recipe ([#10](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/10), [#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12)), `WantedBy=multi-user.target` (or the graphical equivalent), so they launch automatically every boot with no manual step.
+
+**"Is the app the only process running?"** No — and that's not the right goal on Linux. There's always a real process tree underneath: kernel threads, `systemd`, `journald`, `udevd`, `sshd`. Trying to force a single process fights the OS, which is exactly why the M4 side runs a bare RTOS instead for genuine single-purpose determinism. The actual goal is **minimal, not singular**: no unused daemons, nothing else drawing to `/dev/fb0`, no `getty` competing for the display — the app is the only thing the *user* sees, even though the OS underneath is doing its normal thing quietly.
+
+**Layers protecting it, since there's no single answer to "not hacked":**
+
+| Layer | What it does | Status |
+| :--- | :--- | :--- |
+| Minimal image + key-only SSH | Shrinks attack surface; no `debug-tweaks`, no password root | ✅ Done |
+| Systemd sandboxing | App unit runs as a dedicated non-root user with `NoNewPrivileges=true`, `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, a trimmed `CapabilityBoundingSet=` (only `/dev/rpmsgX` / `/dev/fb0` via udev group rules) | Planned with [#10](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/10) |
+| RAUC bundle signing | Update channel itself is untrusted unless signed with the trusted key | Planned, [#16](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/16) |
+| Verified (secure) boot | BootROM → TF-A → U-Boot → kernel each verify the next stage's signature against an OTP-fused root of trust; **provisioning OTP fuses is irreversible per board** | Planned, [#18](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/18) |
+| Read-only rootfs | Root mounts read-only with a small writable overlay for logs/state, so nothing persists across reboot even if something got in | Planned, [#18](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/18) |
+
 ## 🏁 First-boot sequence, step by step
 
 1. **Build.** `./run_build.sh hardware` produces TF-A, U-Boot, the FIP, kernel `Image`, device trees (including `stm32mp157f-dk2.dtb`), the rootfs, and a FlashLayout `.tsv`.
