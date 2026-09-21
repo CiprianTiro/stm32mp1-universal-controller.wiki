@@ -4,7 +4,7 @@
 
 TFTP is **not** a flashing mechanism — U-Boot has to already be running on the board before it can fetch anything over the network, so a bootloader has to land on the board's own storage first, by a separate one-time step.
 
-* **Flash once:** write TF-A + U-Boot + kernel + rootfs to the board's storage — a microSD card via `dd`/`bmaptool`, or onboard eMMC via USB DFU + STM32CubeProgrammer. Persists across power cycles.
+* **Flash once:** write TF-A + U-Boot + kernel + rootfs to the board's storage — a microSD card via `dd`/`bmaptool`, or onboard eMMC via USB DFU + STM32CubeProgrammer (full step-by-step: [[Flashing-Guide]]). Persists across power cycles.
 * **Network boot, every boot** (Sprint 2 - Task 5, [#7](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/7)): once a bootloader already exists on the board, reconfigure U-Boot's saved environment *once* to fetch the kernel + dtb over TFTP and mount the rootfs over NFS from the host. Nothing is written to the board's storage again — every rebuild just updates files on the host.
 
 Order matters: **flash once → confirm a serial login prompt → switch to network boot** for the rest of development.
@@ -71,7 +71,7 @@ U-Boot → kernel boots → kernel execs PID 1 (systemd) → systemd starts unit
 ## 🏁 First-boot sequence, step by step
 
 1. **Build.** `./run_build.sh hardware` produces TF-A, U-Boot, the FIP, kernel `Image`, device trees (including `stm32mp157f-dk2.dtb`), the rootfs, and a FlashLayout `.tsv`.
-2. **Flash once.** Write the SD card image with `dd`/`bmaptool`, or use STM32CubeProgrammer over USB DFU for eMMC.
-3. **First boot.** BootROM → TF-A → U-Boot (local `bootcmd`) → kernel → systemd. Confirm a login prompt over the serial debug port — [#6](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/6)'s remaining DoD.
+2. **Flash once.** Write the SD card image with `dd`/`bmaptool`, or `make flash-hw` over USB DFU for eMMC — see [[Flashing-Guide]] for the full procedure, boot-switch table, and common errors.
+3. **First boot.** BootROM → TF-A → U-Boot (local `bootcmd`) → kernel → systemd. Confirm a login prompt over the serial debug port — [#6](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/6)'s remaining DoD. Note: root has no console password by design ([[Flashing-Guide]] §5) — the serial console is for watching boot logs, not logging in.
 4. **Verify SSH.** Confirm key-only root login over the network works and password auth is rejected — [#8](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/8).
 5. **Switch to network boot.** Set up TFTP/NFS on the host and reconfigure U-Boot's env once, so every later rebuild skips re-flashing entirely — [#7](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/7).
