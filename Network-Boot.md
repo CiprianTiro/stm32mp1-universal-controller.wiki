@@ -70,12 +70,19 @@ run bootcmd
 ## 🔄 3. The day-to-day loop
 
 ```bash
+sudo apt install expect   # one-time, powers the automated serial step below
 make build-hw
-make sync-netboot   # extracts the new uImage/dtb into /srv/tftp, rsyncs the new rootfs into /srv/nfs
+make sync-netboot
 ```
-Power-cycle the board — no USB, no CubeProgrammer, no boot-switch flipping.
+That's it — no serial cable babysitting, no USB, no CubeProgrammer, no boot-switch flipping.
 
-`sync-netboot` runs `yocto_layers/sync_netboot.sh`, which uses `rsync --delete` against `/srv/nfs/stm32mp1-rootfs` — meaning any file you hand-edited directly in the NFS export for a quick one-off test gets wiped on the next sync. That's intentional: the script's job is to make the export match your actual build output, not preserve ad-hoc edits.
+`sync-netboot` runs `yocto_layers/sync_netboot.sh`, which:
+1. Extracts the new `uImage`/dtb into `/srv/tftp` and `rsync --delete`s the new rootfs into `/srv/nfs/stm32mp1-rootfs` (this deletes anything you hand-edited directly in the NFS export for a quick one-off test — intentional, the script's job is to make the export match your actual build output).
+2. Calls `yocto_layers/apply_netboot_env.sh`, which **re-pushes §2's U-Boot env automatically over serial** using `expect` — reboots the board over SSH if it's already reachable, otherwise prompts you to power-cycle it, catches the `Hit any key to stop autoboot` window (only ~1s, since `bootdelay=1`), and runs the exact `setenv`/`saveenv` sequence from §2 for you.
+
+This is also what makes reflashing mid-dev-loop painless (see §5) — `sync-netboot` re-applies the env every single time it runs, whether or not `make flash-hw` wiped it since the last sync, so you never have to remember which state the board is in.
+
+If `expect` isn't installed, or `/dev/ttyACM0` isn't present, `apply_netboot_env.sh` skips itself with a warning instead of failing the sync — host files still get updated, you'd just fall back to running §2's commands by hand that one time.
 
 ## ⚠️ 4. Gotchas actually hit while setting this up
 
@@ -95,4 +102,4 @@ setenv bootcmd 'run bootcmd_stm32mp'
 saveenv
 ```
 
-**This also happens automatically, whether you mean it to or not:** `make flash-hw` erases the `u-boot-env` partition on every run (`Opt = PED` in the flash layout — ST deliberately wipes the saved environment on every full flash, a safety default so a reflashed board is never silently dependent on netboot). So reflashing mid-development resets you to eMMC boot too — if you then want netboot back, redo §2 in full (`netboot` itself is erased along with `bootcmd`, not just reset to a default).
+**This also happens automatically, whether you mean it to or not:** `make flash-hw` erases the `u-boot-env` partition on every run (`Opt = PED` in the flash layout — ST deliberately wipes the saved environment on every full flash, a safety default so a reflashed board is never silently dependent on netboot). So reflashing mid-development resets you to eMMC boot too. `flash_hw.sh` never re-applies netboot on its own — only `make sync-netboot` does (via `apply_netboot_env.sh`), so a plain `make flash-hw` is always a clean return to production boot; if you then want netboot back, `make sync-netboot` redoes §2 for you automatically.
