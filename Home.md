@@ -128,6 +128,6 @@ To maintain a clean tracking environment for development, all project elements a
 * **Master Schedule:** [[Project-Schedule]]
 * **DK2 Boot Chain (flashing vs. network boot):** [[Boot-Chain]]
 * **Flashing Procedure (step-by-step, `make flash-hw`, troubleshooting):** [[Flashing-Guide]]
-* **Network Boot (TFTP/NFS dev loop, `make sync-netboot`):** [[Network-Boot]]
+* **Network Boot (TFTP/NFS dev loop, `make netboot`):** [[Network-Boot]]
 * **Live Agile Kanban Board:** [Agile Sprint Kanban Platform](https://github.com/users/CiprianTiro/projects/1)
     * *Note: Please ensure you are logged into GitHub to view the project tracking pipelines across Sprint 1, 2, and 3 deliverables.*
