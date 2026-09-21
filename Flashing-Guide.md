@@ -83,17 +83,21 @@ The only way in as root is SSH public-key auth:
 
 ## 🧾 6. Verifying the board is running what you actually built
 
-The login banner (`Poky ... 5.0.18`) is just the distro version and won't change build-to-build. To actually prove the flashed image matches your latest build, compare checksums between the local build artifact and what's physically on the eMMC:
+The login banner (`Poky ... 5.0.18`) is just the distro version and won't change build-to-build. The reliable way to prove it is checksumming a partition against your local build artifact — but **not `rootfs`**: it's mounted `rw` (`/proc/mounts` shows `rw,relatime`) and gets written to on every single boot (`/etc/machine-id`, the SSH host key, logs), so it diverges from the pristine build the moment the board boots even once. That's a dead end, not a typo to fix.
+
+Use **`bootfs`** instead (kernel `Image` + device trees) — U-Boot reads it directly from the raw partition, Linux userspace never mounts `/boot` (it's empty on target), so it stays byte-identical to what you flashed:
 
 ```bash
 # Local (from yocto_layers/build/tmp/deploy/images/stm32mp1/):
-sha256sum universal-controller-image-stm32mp1.splitted-rootfs.ext4
-stat -L -c '%s' universal-controller-image-stm32mp1.splitted-rootfs.ext4   # byte size
+sha256sum universal-controller-image-stm32mp1.splitted-bootfs.ext4
 
-# On the board (swap mmcblk2 for whatever `lsblk` shows as the eMMC):
-ssh root@stm32mp1.local "dd if=/dev/mmcblk2 bs=4096 skip=<offset/4096> count=<size/4096> status=none | sha256sum"
+# On the board — the eMMC is /dev/mmcblk1 on the DK2, and its GPT partitions are
+# already exposed as separate device nodes (check with `cat /proc/partitions`,
+# lsblk isn't installed on this image). bootfs is mmcblk1p8, sized exactly
+# 65536 1024-byte blocks — matches the local .ext4 size exactly, no offset math needed:
+ssh root@stm32mp1.local "dd if=/dev/mmcblk1p8 bs=1024 count=65536 status=none | sha256sum"
 ```
-Partition offsets come from the `.tsv`'s `Offset` column. A match is byte-for-byte proof; a quicker (non-conclusive) sanity check is just comparing `uname -a`'s kernel build timestamp against when you last ran `bitbake`.
+A match is byte-for-byte proof for the boot chain. A quicker (non-conclusive) sanity check is comparing `uname -a`'s kernel build timestamp against when you last ran `bitbake`.
 
 ## 🧯 Troubleshooting quick reference
 
@@ -104,4 +108,6 @@ Partition offsets come from the `.tsv`'s `Offset` column. A match is byte-for-by
 | `Error: File does not exist: .../arm-trusted-firmware/tf-a-...stm32` | Binaries path pointed at the `.tsv`'s own folder instead of `images/stm32mp1` | See §3 step 3 |
 | `stm32mp1 login: root` → `Login incorrect` | Root has no password on hardware builds by design | Use SSH with the baked-in key instead (§5) |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` on `ssh` | Every reflash regenerates the board's SSH host key | `make flash-hw` does this automatically now; otherwise `ssh-keygen -R stm32mp1.local` |
+| `dd: failed to open '/dev/mmcblk2'` | Wrong eMMC device name assumed | On the DK2 it's `/dev/mmcblk1` — confirm with `cat /proc/partitions` on target (no `lsblk` on this image) |
+| Checksum of `rootfs` partition never matches the local `.ext4` | `rootfs` is mounted `rw` and mutates every boot (`machine-id`, SSH host key, logs) | Checksum `bootfs` instead (§6) — it's never mounted by Linux, so it stays static |
 | `ssh: Could not resolve hostname stm32mp1.local` | mDNS didn't resolve (client-side `nss-mdns` missing, or board not on network yet) | Check Ethernet link, or find the IP via router DHCP leases / `arp-scan --localnet` |
