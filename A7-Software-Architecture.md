@@ -1,0 +1,118 @@
+# A7 Software Architecture
+
+Detailed design for the two Rust processes on the Cortex-A7 side — how they're
+split, how they talk to each other, and why. Complements the high-level
+overview on [[Home]]; this page is the module-level detail behind it.
+
+Status as of 2026-09-22: none of this is implemented yet beyond the Rust
+cross-toolchain proof ([#9](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/9),
+done). [#10](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/10)
+(bootstrapping `backend_daemon`) is in progress and is what this design targets.
+Device support (camera, vacuum, TV, or otherwise) is intentionally
+general-purpose, not prioritized by category, and has no issue filed yet —
+this page covers the platform layer adapters will plug into later, not the
+adapters themselves.
+
+## 🧩 Process split
+
+```mermaid
+graph TD
+    subgraph BD ["backend_daemon — Tokio, one process, 2 worker threads"]
+        direction TB
+        Main["main.rs\nspawn subsystems, await shutdown"]
+        State["state.rs\nHubState actor"]
+        WS["ws.rs\nAxum WebSocket server (#13)"]
+        MQTT["mqtt.rs\nRumqttc client (#15)"]
+        RPMSG["rpmsg.rs\nM4 link (#12)"]
+    end
+
+    UI["ui_layer — Slint GUI, separate process\nrenders to /dev/fb0 (#14)"]
+
+    Mobile["📱 LAN / mobile client"]
+    Cloud["☁️ Cloud device-twin sync"]
+    M4["Cortex-M4 firmware (#11, #17)"]
+
+    Mobile <-->|WebSocket| WS
+    UI -->|"WebSocket, ws://127.0.0.1 — same protocol as Mobile"| WS
+    MQTT <--> Cloud
+    RPMSG <-->|RPMsg / OpenAMP| M4
+
+    WS --> State
+    MQTT --> State
+    RPMSG --> State
+
+    classDef planned fill:#f5f5f5,stroke:#757575,stroke-width:1.5px,stroke-dasharray:5 5,color:#1b1b1b;
+    class Main,State,WS,MQTT,RPMSG,UI planned;
+```
+
+Two independent processes, matching the Makefile's `build-a7` target:
+
+| Process | Role | Framework |
+| :--- | :--- | :--- |
+| `linux_a7/backend_daemon` | The hub — owns every external connection (devices, mobile/LAN, cloud, M4) and all application state | Tokio (async) |
+| `linux_a7/ui_layer` | Touchscreen GUI, deliberately "dumb" — renders whatever state the daemon sends, forwards touch input back, holds no state of its own | Slint, `/dev/fb0` |
+
+Runtime is pinned explicitly: `#[tokio::main(worker_threads = 2)]`, matching
+the DK2's physical Cortex-A7 core count (650-800 MHz per `cpu0_opp_table` in
+the kernel DT) rather than relying on Tokio's auto-detect — same result
+today, but documents the intent instead of it looking accidental.
+
+## 🗂️ State ownership: actor, not Mutex
+
+`state.rs` owns `HubState` exclusively. Every other task — device tasks (once
+device-adapter work exists), `ws.rs`, `mqtt.rs`, `rpmsg.rs` — holds a cloned
+`mpsc::Sender<Msg>` and only ever *sends messages* to read or write state,
+never touches `HubState` directly. A read that needs an answer carries a
+`oneshot::Sender` for the reply.
+
+Chosen over `Arc<Mutex<HubState>>`:
+* No lock is ever held across an `.await` — one slow task can't stall
+  everyone else waiting on the same lock.
+* No deadlock surface — there's exactly one owner.
+* The message enum is a self-documenting list of everything anyone is
+  allowed to do to hub state.
+
+One actor for *all* hub state, not one per device — same total memory either
+way, but N actors means N extra tasks/channels for no benefit at this scale
+(tens of devices, not thousands).
+
+`Semaphore` is reserved for a different problem — bounding concurrent
+CPU-bound work later (e.g. capping simultaneous video decode operations; the
+STM32MP157 has no hardware video decoder, only a Vivante GPU for 3D/
+compositing, so decode is a real CPU cost, not a config option). It isn't a
+state-sharing mechanism and isn't part of this design today.
+
+## 🔌 Local IPC: `ui_layer` ↔ `backend_daemon`
+
+`ui_layer` connects to `ws.rs`'s Axum WebSocket server as an ordinary local
+client (`ws://127.0.0.1:PORT`) — the same protocol a phone or LAN browser
+uses, not a separate Unix-socket/custom-framing protocol. One server
+implementation to build and maintain, and the touchscreen and any mobile
+client see the identical state-update stream by construction.
+
+## ⚙️ CPU-bound work
+
+Tokio's scheduler is cooperative — nothing preempts a task that's actually
+computing, not even something more urgent. Anything CPU-heavy (decode,
+hashing, heavy parsing) goes through `tokio::task::spawn_blocking`, which
+runs it on Tokio's separate blocking-thread pool instead of the 2 async
+worker threads, so it can't starve device I/O or the RPMsg link.
+
+## 🔀 Two different concurrency models, on purpose
+
+| | `backend_daemon` (A7) | M4 firmware ([#11](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/11)/[#17](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/17)) |
+| :--- | :--- | :--- |
+| Scheduling | Cooperative — tasks run until they voluntarily hit an `.await` that isn't ready; never forcibly interrupted | Preemptive, priority-based — a real RTOS timer tick can interrupt a running task mid-instruction |
+| Task memory | Heap-allocated state machine per task (compiler-generated, since state must survive across separate `poll()` calls) | Dedicated, statically-sized stack per task, no heap — standard embedded practice (deterministic timing, no fragmentation risk) |
+| Why | I/O-bound: juggling many slow network connections cheaply is exactly what cooperative async suits | Hard-real-time: the entire reason this SoC has a separate M4 core is so deterministic work never has to fight Linux scheduling for it |
+
+Not an inconsistency — `backend_daemon` is explicitly *not* the hard-real-time
+path, RPMsg ([#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12))
+is the only coupling between the two.
+
+## 📋 Open / deliberately deferred
+
+| Item | Status |
+| :--- | :--- |
+| Device-adapter design (camera, vacuum, TV, etc.) | No issue filed yet — general-purpose by intent, not designed here |
+| Graceful shutdown (a `broadcast` channel telling subsystems to stop cleanly) | Deferred until `backend_daemon` has real subsystems to shut down |
