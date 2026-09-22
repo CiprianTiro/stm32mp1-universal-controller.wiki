@@ -1,12 +1,13 @@
 # M4 Firmware: Zephyr, `remoteproc`, and Threading
 
-How the Cortex-M4 side actually works, how the A7 controls it today, and
-what Zephyr's concurrency model gives you on that core. Companion to
+How the Cortex-M4 side actually works, how the A7 controls and now talks to
+it, and what Zephyr's concurrency model gives you on that core. Companion to
 [[A7-Software-Architecture]] (the A7 process split this is the counterpart
 to) and [[Debugging-Backend-Daemon]] (the equivalent doc for the Rust side).
 Covers [#11](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/11)
-— Hello World, verified on real hardware, not QEMU (qemuarm64 has no M4 to
-emulate).
+(Hello World) and [#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12)
+(RPMsg IPC) — both verified on real hardware, not QEMU (qemuarm64 has no M4
+to emulate).
 
 ## 🧩 What exists today
 
@@ -20,16 +21,16 @@ carveouts, same 4" MIPI-DSI touch panel); the C/F difference is A7-side
 security features only, invisible to the M4. See `firmware_m4/README.md`
 for the one-time toolchain setup.
 
-The app itself (`firmware_m4/src/main.c`) is deliberately minimal: it
-toggles the on-board LED (`led0`/LD7) and prints an incrementing counter
-once a second. No IPC yet — that's [#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12).
-Its only job right now is proving the whole chain works end to end: `west`
-build → `remoteproc` load/start → observable activity → clean stop/start.
+`firmware_m4/src/main.c` runs three threads concurrently: a heartbeat
+(toggles `led0`/LD7, prints an incrementing counter once a second — proof
+the whole `west` build → `remoteproc` load/start → observable activity →
+clean stop/start chain works, issue #11) and two more handling the actual
+A7↔M4 link — see below (issue #12).
 
-## 🔄 How the A7 actually controls the M4
+## 🔄 How the A7 boots and supervises the M4
 
-There's no "communication" yet in the RPMsg sense — what exists today is
-the A7 acting as the M4's bootloader and supervisor, nothing more:
+Separate from the RPMsg *data* link below (§"RPMsg"), this is the A7 acting
+as the M4's bootloader and supervisor:
 
 1. The M4 has **no flash of its own**. Linux's `remoteproc` framework
    copies your built ELF's loadable segments into the M4's carveout RAM
@@ -57,13 +58,8 @@ the A7 acting as the M4's bootloader and supervisor, nothing more:
    watch -n1 cat /sys/kernel/debug/remoteproc/remoteproc0/trace0   # to watch it live
    ```
 
-**What's missing:** any way for `backend_daemon` to send the M4 a command,
-or for the M4 to push a real message back. [#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12)
-adds that — a proper bidirectional channel using **virtio rings in shared
-memory** (the actual RPMsg payload path) plus the **IPCC hardware mailbox**
-(a real peripheral — each core can interrupt the other to signal "new data
-available" instead of either side polling). Until then, the M4 is deaf and
-mute except for that trace log.
+The RAM-console trace is still the only *supervisory* visibility (boot
+messages, crashes) — actual data now flows over RPMsg instead, covered next.
 
 ## ⚠️ The device tree gotcha that ate an entire rebuild cycle
 
@@ -107,6 +103,85 @@ debugfs -R "cat /boot/mmc0_extlinux/stm32mp157f-dk2_extlinux.conf" \
 # DEFAULT stm32mp157f-dk2-m4-examples    <- confirm this, not "DEFAULT OpenSTLinux"
 ```
 
+## 📨 RPMsg: the actual A7↔M4 link (#12)
+
+Built on OpenAMP's low-level API (`rpmsg_create_ept`/`rpmsg_send`/manual
+vdev+vring setup), following Zephyr's own `samples/subsys/ipc/openamp_rsc_table`
+sample near-verbatim — the only sample with board files proven for
+`stm32mp157c_dk2` (Zephyr's newer high-level `ipc_service` API has no board
+support to build on here). Needs an extra board overlay resizing `mcusram`
+to 256 KB and carving out a 64 KB `mcusram3` region for the shared-memory
+ring buffers (`firmware_m4/boards/stm32mp157c_dk2.overlay`) — copied from
+that sample too, not invented, since getting carveout addresses/sizes wrong
+is silent corruption, not a build error.
+
+**Endpoint name: `rpmsg-raw`.** That's not arbitrary — it's the specific
+channel name Linux's in-tree `rpmsg_char` driver auto-binds to
+(`drivers/rpmsg/rpmsg_char.c`'s `rpmsg_chrdev_id_table`), so a plain
+`/dev/rpmsgN` shows up for userspace to open directly, with no custom
+kernel driver needed (unlike ST's own `rpmsg-client-sample`/`rpmsg-tty`
+sample channels, each of which needs its own dedicated kernel module).
+
+**Protocol v0** (deliberately minimal, not meant to survive Sprint 3 — just
+proves the link works before any real framing exists): A7 sends arbitrary
+text, M4 replies `ACK <n>: <the text>` where `<n>` is a counter kept on the
+M4 side (real state, not just a loopback). Verified live, from
+`backend_daemon`'s own log:
+```
+rpmsg: connected to M4 over /dev/rpmsg0
+rpmsg: sent "ping 1", got "ACK 1: ping 1"
+rpmsg: sent "ping 2", got "ACK 2: ping 2"
+```
+`linux_a7/backend_daemon/src/rpmsg.rs` discovers the device dynamically via
+`/sys/class/rpmsg/rpmsgN/name` rather than hardcoding a number — which
+`/dev/rpmsgN` this ends up being depends on boot order, not something to
+assume stays fixed.
+
+### The bug that took three rebuild cycles to find
+
+M4-side logs showed complete success at every step — `rpmsg_create_ept`
+returned 0, a valid address, `support_ns=1`, the mailbox kick fired — yet
+Linux never created the channel device, not even unbound. Every plausible
+code-review theory (channel name, thread priority/stack size, thread
+ordering, stale kernel state from an earlier test) turned out wrong when
+tested directly.
+
+What actually found it: **bisecting against Zephyr's own unmodified
+sample**, which worked first try on the same hardware. Built it as-is → its
+`rpmsg-client-sample`/`rpmsg-tty` channels appeared correctly on Linux.
+Renamed just the channel string to `rpmsg-raw`, nothing else → still
+worked, ruling out the name. Progressively trimmed toward the target
+design (one thread, one channel, heartbeat bolted on, then the project's
+own `prj.conf`/`CMakeLists.txt`) → still worked at every step, right up
+until swapping in the full rewritten `main.c` → broke. That isolated it to
+one specific difference between the rewrite and the original.
+
+Root cause: `CONFIG_IPM_MAX_DATA_SIZE=0` on this board — STM32's IPCC
+mailbox is a pure doorbell, it can signal an ID but carries no data
+payload. The rewritten `mailbox_notify()` unconditionally called
+`ipm_send(ipm_handle, 0, id, &id, 4)` (a 4-byte payload); the sample's
+version calls it through an `IPM_SEND` macro that expands to
+`ipm_send(ipm_handle, 0, id, NULL, 0)` whenever `CONFIG_IPM_MAX_DATA_SIZE`
+isn't positive — a distinction lost when the notify callback got rewritten
+by hand instead of kept verbatim. The oversized payload was silently
+rejected by the IPM driver, so the notify call returned "success" on the M4
+side while Linux's `virtio_rpmsg_bus` was never actually interrupted — the
+NS announcement (and every later message) sat acknowledged-but-undelivered
+in the vring forever. Fix:
+```c
+#if CONFIG_IPM_MAX_DATA_SIZE > 0
+	ipm_send(ipm_handle, 0, id, &id, 4);
+#else
+	ipm_send(ipm_handle, 0, id, NULL, 0);
+#endif
+```
+**Lesson for future OpenAMP/RPMsg work on this board:** when copying from a
+proven vendor sample, callback bodies that look like "just an IPM send"
+often encode a real hardware constraint (here: zero-payload mailbox) behind
+what reads like boilerplate — verify by testing against the unmodified
+original before assuming a rewrite is behavior-preserving, rather than
+code-reviewing the diff for meaning that isn't visible in the diff itself.
+
 ## 🧵 Threading model: single core, real preemption
 
 The M4 is **one physical core** — "multiple threads" here means
@@ -138,16 +213,19 @@ Two layers stack on top of each other:
   are preemptible. Threads coordinate via the usual RTOS primitives —
   `k_sem`, `k_mutex`, `k_msgq`, `k_fifo`, `k_pipe`.
 * **Interrupts (ISRs)** — sit above every thread. A hardware interrupt
-  (GPIO edge, ADC ready, the IPCC mailbox once #12 lands) preempts whatever
-  thread is running, with bounded, predictable latency. This is the actual
-  reason the project has an M4 at all.
+  (GPIO edge, ADC ready, the IPCC mailbox — now actually in use, see
+  "RPMsg" below) preempts whatever thread is running, with bounded,
+  predictable latency. This is the actual reason the project has an M4 at
+  all.
 
-`firmware_m4/src/main.c` currently has no explicit threads — just the
-implicit main thread Zephyr always runs `int main(void)` as. Real thread
-usage starts once there's something worth reacting to asynchronously
-(an RPMsg message arriving, most likely) — that shape of work belongs to
-[#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12),
-not the Hello World stage.
+`firmware_m4/src/main.c` now runs three: the implicit main thread (which
+just starts the other two, then runs the heartbeat loop itself — no reason
+to burn a fourth stack on that), an RPMsg management thread (owns the
+vdev/vring setup, pumps mailbox-notify events), and a responder thread
+(owns the `rpmsg-raw` endpoint, builds and sends each `ACK <n>: ...` reply)
+— split so a slow responder can never stall the notify pump other future
+endpoints would share. `K_PRIO_COOP(8)`/`K_PRIO_COOP(7)` respectively —
+lower number wins, so the responder preempts the management thread.
 
 ### Don't confuse this with Tokio "tasks" on the A7
 

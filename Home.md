@@ -76,7 +76,7 @@ graph TD
 
 **Rationale:** bringing up the OpenAMP/RPMsg inter-processor link is the hardest, least-familiar part of the AMP side — doing that work once, directly on Zephyr, avoids repeating it after a later migration. The tradeoff accepted: ST's first-party FreeRTOS + HAL + STM32CubeMX reference examples for this exact board are more thoroughly documented than Zephyr's STM32MP1 support, so this path leans more on Zephyr's own upstream OpenAMP samples rather than board-specific vendor examples.
 
-Hello World (#11) is verified working on real hardware — build/deploy commands, the `remoteproc` boot mechanism, the threading model, and a device-tree gotcha that cost a full rebuild cycle: [[M4-Firmware]].
+Hello World (#11) and RPMsg IPC (#12) are both verified working on real hardware — build/deploy commands, the `remoteproc` boot mechanism, the RPMsg protocol and device discovery, the threading model, and two real bugs (a device-tree gotcha and a silent IPM-payload rejection) that each cost a full rebuild cycle: [[M4-Firmware]].
 
 ---
 
@@ -129,7 +129,7 @@ To maintain a clean tracking environment for development, all project elements a
 ## 🗓️ 9. Project Tracking
 * **Master Schedule:** [[Project-Schedule]]
 * **A7 Software Architecture (process split, actor-based state, local IPC design):** [[A7-Software-Architecture]]
-* **M4 Firmware** (Zephyr RTOS, `remoteproc` lifecycle, threading model, debugging): [[M4-Firmware]]
+* **M4 Firmware** (Zephyr RTOS, `remoteproc` lifecycle, RPMsg protocol, threading model, debugging): [[M4-Firmware]]
 * **Debugging `backend-daemon`** (status/logs, `ps` on BusyBox, checking CPU core, memory mapping): [[Debugging-Backend-Daemon]]
 * **DK2 Boot Chain (flashing vs. network boot):** [[Boot-Chain]]
 * **Flashing Procedure (step-by-step, `make flash-hw`, troubleshooting):** [[Flashing-Guide]]
