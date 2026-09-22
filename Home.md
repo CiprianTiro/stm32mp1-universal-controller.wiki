@@ -127,6 +127,7 @@ To maintain a clean tracking environment for development, all project elements a
 ## 🗓️ 9. Project Tracking
 * **Master Schedule:** [[Project-Schedule]]
 * **A7 Software Architecture (process split, actor-based state, local IPC design):** [[A7-Software-Architecture]]
+* **Debugging `backend-daemon`** (status/logs, `ps` on BusyBox, checking CPU core, memory mapping): [[Debugging-Backend-Daemon]]
 * **DK2 Boot Chain (flashing vs. network boot):** [[Boot-Chain]]
 * **Flashing Procedure (step-by-step, `make flash-hw`, troubleshooting):** [[Flashing-Guide]]
 * **Network Boot (TFTP/NFS dev loop, `make netboot`):** [[Network-Boot]]
