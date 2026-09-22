@@ -70,11 +70,11 @@ graph TD
 
 ---
 
-## 🔄 Coprocessor Software Strategy: Phased RTOS Deployment
-To optimize development, the Cortex-M4 software stack follows a two-phased evolutionary path:
+## 🔄 Coprocessor Software Strategy: Zephyr RTOS
 
-* **Phase 1: Rapid Prototyping & Validation (FreeRTOS):** Initial development utilizes **FreeRTOS**, leveraging ST’s official HAL and the STM32CubeMX graphical configuration engine. This fast-tracks low-level hardware drivers and validates the OpenAMP/RPMsg inter-processor communication.
-* **Phase 2: Production (Zephyr RTOS Migration):** Transition the firmware stack onto **Zephyr RTOS**. This elevates the codebase to a modular, highly standardized ecosystem utilizing Zephyr's native Device Tree configurations, unified driver models, and advanced memory abstractions for long-term scalability.
+**Updated 2026-09-22:** the Cortex-M4 software stack is built directly on **Zephyr RTOS** from the start, using Zephyr's native Device Tree configuration, unified driver model, and OpenAMP/rpmsg sample support ([#11](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/11)) — not the originally-planned two-phase FreeRTOS-prototype-then-Zephyr-migration path (the earlier migration task, [#17](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/17), is now closed as superseded).
+
+**Rationale:** bringing up the OpenAMP/RPMsg inter-processor link is the hardest, least-familiar part of the AMP side — doing that work once, directly on Zephyr, avoids repeating it after a later migration. The tradeoff accepted: ST's first-party FreeRTOS + HAL + STM32CubeMX reference examples for this exact board are more thoroughly documented than Zephyr's STM32MP1 support, so this path leans more on Zephyr's own upstream OpenAMP samples rather than board-specific vendor examples.
 
 ---
 
@@ -110,7 +110,7 @@ To maintain a clean tracking environment for development, all project elements a
   * This repository hosts the master documentation Wiki, issue tracking, and the system software stacks.
 * **Directory Structural Layout:**
   * `yocto_layers/` : Contains custom bitbake recipes, network configurations, and the toolchain recipes required to compile Rust binaries (`meta-rust`) for the target Cortex-A7 architecture.
-  * `firmware_m4/` : Contains the Cortex-M4 coprocessor workspace implemented in **C** (FreeRTOS drivers and OpenAMP configuration endpoints).
+  * `firmware_m4/` : Contains the Cortex-M4 coprocessor workspace implemented in **C** (Zephyr RTOS drivers and OpenAMP configuration endpoints).
   * `linux_a7/` : Contains the application layer running on embedded Linux.
     * `linux_a7/backend_daemon/` : Written in **Rust**. The central engine controlling data orchestration, OpenAMP `/dev/` node polling, the WebSocket server, and cloud connectivity lines.
     * `linux_a7/ui_layer/` : Embedded user interface utilizing the **Slint (Rust)** framework running directly over the Linux framebuffer (`/dev/fb0`) for maximum memory safety and low-overhead performance.

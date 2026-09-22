@@ -30,7 +30,7 @@ graph TD
 
     Mobile["📱 LAN / mobile client"]
     Cloud["☁️ Cloud device-twin sync"]
-    M4["Cortex-M4 firmware (#11, #17)"]
+    M4["Cortex-M4 firmware, Zephyr (#11)"]
 
     Mobile <-->|WebSocket| WS
     UI -->|"WebSocket, ws://127.0.0.1 — same protocol as Mobile"| WS
@@ -100,7 +100,7 @@ worker threads, so it can't starve device I/O or the RPMsg link.
 
 ## 🔀 Two different concurrency models, on purpose
 
-| | `backend_daemon` (A7) | M4 firmware ([#11](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/11)/[#17](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/17)) |
+| | `backend_daemon` (A7) | M4 firmware, Zephyr ([#11](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/11)) |
 | :--- | :--- | :--- |
 | Scheduling | Cooperative — tasks run until they voluntarily hit an `.await` that isn't ready; never forcibly interrupted | Preemptive, priority-based — a real RTOS timer tick can interrupt a running task mid-instruction |
 | Task memory | Heap-allocated state machine per task (compiler-generated, since state must survive across separate `poll()` calls) | Dedicated, statically-sized stack per task, no heap — standard embedded practice (deterministic timing, no fragmentation risk) |
