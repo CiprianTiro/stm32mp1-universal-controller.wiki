@@ -4,14 +4,18 @@ Detailed design for the two Rust processes on the Cortex-A7 side — how they're
 split, how they talk to each other, and why. Complements the high-level
 overview on [[Home]]; this page is the module-level detail behind it.
 
-Status as of 2026-09-22: none of this is implemented yet beyond the Rust
-cross-toolchain proof ([#9](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/9),
-done). [#10](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/10)
-(bootstrapping `backend_daemon`) is in progress and is what this design targets.
-Device support (camera, vacuum, TV, or otherwise) is intentionally
-general-purpose, not prioritized by category, and has no issue filed yet —
-this page covers the platform layer adapters will plug into later, not the
-adapters themselves.
+Status as of 2026-09-22: `state.rs` and `ws.rs` are both implemented and
+verified end-to-end — locally (`cargo test`, and a real external WebSocket
+client exercising every message type including disconnect/reconnect), and
+through the full Yocto/QEMU pipeline. [#10](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/10)
+(backend_daemon skeleton) and [#13](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/13)
+(Axum WebSocket server) are both done. `mqtt.rs` ([#15](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/15)),
+`rpmsg.rs` ([#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12)),
+and `ui_layer` ([#14](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/14))
+remain not yet started. Device support (camera, vacuum, TV, or otherwise) is
+intentionally general-purpose, not prioritized by category, and has no issue
+filed yet — this page covers the platform layer adapters will plug into
+later, not the adapters themselves.
 
 ## 🧩 Process split
 
@@ -41,8 +45,10 @@ graph TD
     MQTT --> State
     RPMSG --> State
 
+    classDef done fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b1b1b;
     classDef planned fill:#f5f5f5,stroke:#757575,stroke-width:1.5px,stroke-dasharray:5 5,color:#1b1b1b;
-    class Main,State,WS,MQTT,RPMSG,UI planned;
+    class Main,State,WS done;
+    class MQTT,RPMSG,UI planned;
 ```
 
 Two independent processes, matching the Makefile's `build-a7` target:
@@ -81,6 +87,35 @@ CPU-bound work later (e.g. capping simultaneous video decode operations; the
 STM32MP157 has no hardware video decoder, only a Vivante GPU for 3D/
 compositing, so decode is a real CPU cost, not a config option). It isn't a
 state-sharing mechanism and isn't part of this design today.
+
+### What actually gets copied, and when — a common mix-up worth being precise about
+
+Easy to assume "opening a new WebSocket connection copies the actor's
+data" — it doesn't. Two genuinely different things happen, at different
+times, and only one of them touches real device data:
+
+* **On connect:** `ws.rs` clones the actor's `mpsc::Sender<Msg>` handle for
+  that connection's own task. This is a *cheap handle* — a ticket that lets
+  this one connection drop messages into the actor's mailbox — not a copy
+  of `HubState`. The `HashMap` of device data never moves and is never
+  touched just because a socket opened. `main.rs` creates exactly one
+  `(state_tx, state_rx)` pair at startup; `state_rx` (the only way to ever
+  pull a message out of the mailbox) goes to `state::run` and nowhere
+  else — `state_tx` is what gets cloned, repeatedly, cheaply, by every
+  connection and every future subsystem (`mqtt.rs`, `rpmsg.rs`) that needs
+  to talk to state.
+* **On a query:** only when a client actually sends `GetDevice`/
+  `GetAllDevices` does `state.rs` do a narrow `.clone()` of *just the data
+  asked for*, and send that back over that one request's own `oneshot`
+  reply channel. This is a real copy of real data — but small, on-demand,
+  and scoped to exactly what was asked, not "the whole actor" and not
+  triggered by connecting.
+
+Verified concretely: two separate WebSocket connections were opened
+back-to-back against a running `backend_daemon` (`connection 1` sets a
+device's state and disconnects; `connection 2` reconnects and asks for it)
+— the second connection saw the first connection's update, proving the data
+lives in the one shared actor and was never duplicated per-connection.
 
 ## 🔌 Local IPC: `ui_layer` ↔ `backend_daemon`
 
