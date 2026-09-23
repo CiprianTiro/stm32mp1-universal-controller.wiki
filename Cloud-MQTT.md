@@ -23,7 +23,7 @@ every report also carries the hub's health (`system` section).
 ```
                     TLS 1.3, port 8883, both sides show a certificate
  DK2 (thing "dk2-01") ◀══════════════════════════════════════▶ broker
-  backend_daemon/mqtt.rs                                       (Mosquitto now, AWS IoT Core later)
+  backend_daemon/mqtt.rs                                       (AWS IoT Core; Mosquitto for dev)
    │  publishes:  $aws/things/dk2-01/shadow/update        {"state":{"reported":{...}}}
    │  listens:    $aws/things/dk2-01/shadow/update/delta  {"state":{...what to change...}}
    │              $aws/things/dk2-01/shadow/get/accepted  (AWS only: the full shadow)
@@ -39,7 +39,7 @@ Decisions (DoD item 1):
 | Which broker | **AWS IoT Core** as the target; a local Mosquitto for development | Most widely used managed IoT broker; has a free tier; its Device Shadow is exactly the "device twin" this project wanted |
 | Own topics or the broker's shadow? | **AWS's classic Device Shadow** replaces the hand-rolled `hub/devices/state` + `hub/commands` from #15 | The shadow service stores desired vs. reported state and computes the difference, including commands sent while the board was offline. Rebuilding that ourselves would be reinventing it. |
 | Authentication | **Mutual TLS**, one X.509 certificate per board, no passwords | What AWS IoT requires anyway; a leaked certificate affects one board, not the fleet |
-| Identity | Certificate Common Name = MQTT client ID = thing name (`dk2-01`) | The broker's access rules key on it, so a board can only use its own topics |
+| Identity | MQTT client ID = thing name (`dk2-01`); dev broker: also the certificate CN, AWS: the certificate attached to the thing | The broker's access rules key on it, so a board can only use its own topics |
 
 ## 📄 The shadow document
 
