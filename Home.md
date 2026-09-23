@@ -19,7 +19,7 @@ graph TD
     %% --- EXTERNAL NETWORKS SECTION ---
     subgraph Net ["☁️ External Network Interfaces"]
         Cloud["Cloud IoT Infrastructure<br>(AWS/Azure Core / RAUC Deployer)"]
-        Mobile["📱 Mobile Application<br>(Low-Latency Controller)"]
+        Mobile["📱 Mobile Application (Flutter)<br>(Low-Latency Controller)"]
     end
 
     %% --- CORTEX-A7 SUBSYSTEM ---
@@ -127,9 +127,10 @@ To maintain a clean tracking environment for development, all project elements a
 ---
 
 ## 🗓️ 9. Project Tracking
-* **Master Schedule:** [[Project-Schedule]]
+* **Master Schedule & Roadmap** (Sprints 1-9, all issues, dependency graph): [[Project-Schedule]]
 * **A7 Software Architecture (process split, actor-based state, local IPC design):** [[A7-Software-Architecture]]
 * **M4 Firmware** (Zephyr RTOS, `make flash-m4`, boot-time start, RPMsg LED protocol, threading model, debugging): [[M4-Firmware]]
+* **Security Plan** (defense in depth, CRC vs. signatures, what's done and which issue delivers the rest): [[Security-Plan]]
 * **Cloud Sync: MQTT** (mTLS per-device certificates, AWS Device Shadow shape, dev Mosquitto broker, provisioning, outage behaviour, the "deaf after outage" bug): [[Cloud-MQTT]]
 * **UI Layer** (Slint on `/dev/fb0`, why it uses a newer Rust than Yocto's, touch/framebuffer bugs found on hardware): [[UI-Layer]]
 * **Debugging `backend-daemon`** (status/logs, `ps` on BusyBox, checking CPU core, memory mapping): [[Debugging-Backend-Daemon]]

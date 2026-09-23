@@ -131,6 +131,43 @@ Touch calibration needed nothing: the panel reports X 0–479, Y 0–799, the
 same as the screen, with no axis swap (logged at startup, see
 `journalctl -u ui-layer`).
 
+## ⚡ CPU usage: the loop must always sleep (found in #31)
+
+Tapping the button quickly made the dashboard's CPU graph jump. Measured per
+process on the board (exact `/proc/<pid>/stat` time, 2 s samples, while
+tapping as fast as possible):
+
+| | Before | After the fix |
+|---|---|---|
+| `ui-layer` | **up to 50% of the board** (one whole A7 core) | 5-10% |
+| `backend-daemon` (M4 + encrypted MQTT to AWS) | ≤ 0.7% | ≤ 0.9% |
+
+For comparison, 5 LED changes per second driven over the LAN WebSocket (the
+full M4 → RPMsg → daemon → TLS → AWS path, but no touch/redraw) cost the
+daemon only **0.6%**, so the cloud path was never the problem.
+
+**Cause:** the main loop only slept when *no* animation was running:
+```rust
+if !window.has_active_animations() { std::thread::sleep(...) }
+```
+Slint's standard `Button` plays a short press animation on every tap. While
+it runs, the loop didn't sleep at all and redrew as fast as the CPU allowed,
+thousands of times a second for a display that shows 60 frames per second.
+With fast tapping an animation is almost always running.
+
+**Fix** (`src/main.rs`): always sleep, `FRAME` = 16 ms (60 fps) during
+animations, otherwise until Slint's next timer but at most one frame (so
+touch is still picked up within ~16 ms). The press effect looks identical.
+
+Still visible while tapping: the whole-board total is higher than UI +
+daemon (10-23% vs. ~9%). That's the **kernel** working for the taps (touch
+panel interrupts, copying redrawn pixels to the display), not counted in
+either process. Normal for a touchscreen, and only while someone is tapping.
+
+Lesson for #38 (bigger screens): measure before and after. At 1080p the
+software renderer handles ~5x more pixels, and the frame cap is what keeps
+interaction cost bounded.
+
 ## 🔄 Dev loop
 
 Faster than a reflash for UI-only changes:

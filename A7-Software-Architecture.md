@@ -4,6 +4,12 @@ Detailed design for the two Rust processes on the Cortex-A7 side — how they're
 split, how they talk to each other, and why. Complements the high-level
 overview on [[Home]]; this page is the module-level detail behind it.
 
+Status as of 2026-09-24 (updated): see the paragraph below for the original
+build-up; since then `health.rs` (hub health in the cloud, #29) and
+`shadow.rs` (one AWS named shadow per device, #31) were added, and the next
+steps (persistent device registry, capability-based device model, LAN
+pairing/authentication for the Flutter app) are planned in [[Project-Schedule]].
+
 Status as of 2026-09-22: `state.rs` and `ws.rs` are both implemented and
 verified end-to-end — locally (`cargo test`, and a real external WebSocket
 client exercising every message type including disconnect/reconnect), and
@@ -28,13 +34,15 @@ graph TD
         Main["main.rs\nspawn subsystems, await shutdown"]
         State["state.rs\nHubState actor"]
         WS["ws.rs\nAxum WebSocket server (#13)"]
-        MQTT["mqtt.rs\nRumqttc, mTLS, AWS shadow (#15, #26)"]
+        MQTT["mqtt.rs\nRumqttc, mTLS, AWS shadows (#15, #26, #31)"]
+        SHADOW["shadow.rs\nshadow topics/JSON (#31)"]
+        HEALTH["health.rs\nCPU, memory, temp... (#29)"]
         RPMSG["rpmsg.rs\nM4 link (#12)"]
     end
 
     UI["ui_layer — Slint GUI, separate process\nrenders to /dev/fb0 (#14)"]
 
-    Mobile["📱 LAN / mobile client"]
+    Mobile["📱 LAN / mobile client\n(Flutter app planned, #48)"]
     Cloud["☁️ Cloud: AWS IoT Device Shadow\n(dev: local Mosquitto)"]
     M4["Cortex-M4 firmware, Zephyr (#11)"]
 
@@ -47,10 +55,12 @@ graph TD
     MQTT --> State
     RPMSG --> State
     RPMSG -.->|"LED state (watch channel)"| MQTT
+    SHADOW --- MQTT
+    HEALTH --> MQTT
 
     classDef done fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b1b1b;
     classDef planned fill:#f5f5f5,stroke:#757575,stroke-width:1.5px,stroke-dasharray:5 5,color:#1b1b1b;
-    class Main,State,WS,MQTT,RPMSG,UI done;
+    class Main,State,WS,MQTT,RPMSG,UI,SHADOW,HEALTH done;
 ```
 
 Two independent processes, matching the Makefile's `build-a7` target:
