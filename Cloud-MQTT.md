@@ -115,6 +115,65 @@ report is built**. A script that connects, sends one message and closes
 right away is usually gone by then, so only long-lived clients (the UI, an
 open phone app) show up.
 
+## 📈 Graphs in AWS: the CloudWatch dashboard
+
+The shadow page only shows the latest JSON. For graphs over time, every
+report is copied into **CloudWatch Logs** and graphed from there with
+queries. Set up entirely in the console (eu-central-1), no code on the board:
+
+```
+board ──report──▶ AWS IoT shadow ──update/accepted──▶ IoT Rule ──▶ CloudWatch Logs ──▶ dashboard "Hub-dk2-01"
+```
+
+**Why logs rather than one CloudWatch metric per value:** the Rule stores
+the *whole* report and never has to change. A field added to the board later
+(a new `system` value, a new device) is stored automatically and can be
+graphed by just adding a widget, including data recorded before anyone thought
+of graphing it. Cost: ~1 KB per 10 s ≈ 260 MB/month, inside the free 5 GB.
+The trade-off: alarms ("email me above 70 °C") need an extra *metric filter*
+on the log group (not set up yet).
+
+**1. Log group:** CloudWatch → Logs → Log groups → Create:
+`/iot/dk2/shadow-reports`, retention **1 month** (keeps the cost bounded).
+
+**2. IoT Rule:** IoT Core → Message routing → Rules → Create
+`shadow_reports_to_logs`, SQL version `2016-03-23`:
+```sql
+SELECT state.reported AS reported, topic(3) AS thing
+FROM '$aws/things/+/shadow/update/accepted'
+WHERE isUndefined(state.reported.system) = false
+```
+- `update/accepted`: only reports AWS actually accepted into the shadow.
+- `+` and `topic(3)`: any thing, and each log entry records which one sent
+  it (`thing`), so the same Rule works for a fleet.
+- The `WHERE` drops messages without `system`, e.g. a `desired` command
+  typed in the console, so they don't show up as gaps in the graphs.
+
+Action: **CloudWatch logs** → the log group above, IAM role: *Create new
+role* `iot-to-cloudwatch-logs`, batch mode off. Each report becomes its own
+log stream with a random name (`shadow_reports_to_logs-<n>`). That's normal
+for this action; queries read across all of them.
+
+**3. Dashboard widgets** (Logs → Log Analytics, formerly *Logs Insights*;
+pick the log group, write the query, Run, then **Actions → Add to
+dashboard**). In the new Log Analytics editor, line 1 (`SOURCE ...`) is
+generated from the log-group picker; the queries below go after it.
+
+| Widget | Type | Query |
+|---|---|---|
+| CPU & memory (%) | Line | `filter thing = "dk2-01" \| stats avg(reported.system.cpu_percent) as CPU_percent, avg(reported.system.memory.used_percent) as Memory_percent by bin(1m)` |
+| Temperature (°C) | Line | `filter thing = "dk2-01" \| stats avg(reported.system.temperature_c) as Temperature_C by bin(1m)` |
+| Latest status | Table ("View data") | `filter thing = "dk2-01" \| sort @timestamp desc \| limit 1 \| fields reported.system.uptime_s as Uptime_s, reported.system.device_count as Devices, reported.system.local_clients as Clients, reported.system.m4 as M4, reported.system.disk.rootfs_used_percent as Rootfs_percent, reported.devices.ld7.on as LED_on` |
+
+Temperature gets its own graph because its scale (~50) would flatten the
+percentages. On the dashboard: set auto-refresh (▼ next to the refresh
+button → 1 minute), and **Save**: autosave is off by default.
+
+First observations (2026-09-23): memory flat at ~17.5 %, CPU ~0.3 % idle,
+SoC 48–49 °C. CPU and temperature spiked together at the moment a new daemon
+was deployed, and once more ~13 min later with no deploy. That's worth
+watching for a pattern (a timer?) now that it's visible.
+
 ## 🔐 Identity and configuration live on the board, not in the image
 
 Every unit runs the identical image. What makes a board *this* board is
