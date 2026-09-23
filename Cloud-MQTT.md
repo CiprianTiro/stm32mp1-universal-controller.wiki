@@ -24,9 +24,11 @@ every report also carries the hub's health (`system` section).
                     TLS 1.3, port 8883, both sides show a certificate
  DK2 (thing "dk2-01") ◀══════════════════════════════════════▶ broker
   backend_daemon/mqtt.rs                                       (AWS IoT Core; Mosquitto for dev)
-   │  publishes:  $aws/things/dk2-01/shadow/update        {"state":{"reported":{...}}}
-   │  listens:    $aws/things/dk2-01/shadow/update/delta  {"state":{...what to change...}}
-   │              $aws/things/dk2-01/shadow/get/accepted  (AWS only: the full shadow)
+   │  hub health:  $aws/things/dk2-01/shadow/update                 (classic shadow, every 10 s)
+   │  per device:  $aws/things/dk2-01/shadow/name/<id>/update       (named shadow, on change)
+   │  listens:     $aws/things/dk2-01/shadow/name/+/update/delta    commands
+   │               $aws/things/dk2-01/shadow/name/+/get/accepted    pending commands after reconnect
+   │               $aws/things/dk2-01/shadow/name/+/delete/accepted a device's shadow was deleted
    │
    ├── state.rs   generic devices ("lamp-1", ...), a property bag each
    └── rpmsg.rs   the real LED, reported as device "ld7"
@@ -37,26 +39,59 @@ Decisions (DoD item 1):
 | Question | Choice | Why |
 |---|---|---|
 | Which broker | **AWS IoT Core** as the target; a local Mosquitto for development | Most widely used managed IoT broker; has a free tier; its Device Shadow is exactly the "device twin" this project wanted |
-| Own topics or the broker's shadow? | **AWS's classic Device Shadow** replaces the hand-rolled `hub/devices/state` + `hub/commands` from #15 | The shadow service stores desired vs. reported state and computes the difference, including commands sent while the board was offline. Rebuilding that ourselves would be reinventing it. |
+| Own topics or the broker's shadow? | **AWS Device Shadows** replace the hand-rolled `hub/devices/state` + `hub/commands` from #15 | The shadow service stores desired vs. reported state and computes the difference, including commands sent while the board was offline. Rebuilding that ourselves would be reinventing it. |
+| One shadow or one per device? | **One named shadow per device** + the classic shadow for the hub itself ([#31](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/31); #26 started with all devices in one map) | AWS then knows each device as a separate item: listed in the console, deletable there, commands per device, and a change to one lamp only sends that lamp's few bytes |
 | Authentication | **Mutual TLS**, one X.509 certificate per board, no passwords | What AWS IoT requires anyway; a leaked certificate affects one board, not the fleet |
 | Identity | MQTT client ID = thing name (`dk2-01`); dev broker: also the certificate CN, AWS: the certificate attached to the thing | The broker's access rules key on it, so a board can only use its own topics |
 
-## 📄 The shadow document
+## 📄 The shadows: one per device (#31)
 
-Everything the board owns sits under one `devices` key:
-
-```json
-reported: {"state":{"reported":{"devices":{"ld7":{"on":true},"lamp-1":{"on":false}}}}}
-delta:    {"version":7,"state":{"devices":{"ld7":{"on":false}}}, ...}
+```
+Thing dk2-01
+├── Classic Shadow      {"state":{"reported":{"system":{...}}}}        the hub's health (#29)
+├── Named shadow ld7    {"state":{"reported":{"on":true}}}              the real LED
+└── Named shadow lamp-1 {"state":{"reported":{"on":true,"brightness":80}}}
 ```
 
-- The board publishes `reported` **every 10 s** (`MQTT_REPORT_INTERVAL` in
-  the env file overrides it), **immediately when any device changes** (the
-  LED, or a `state.rs` device changed over the LAN WebSocket, #29), **right after every (re)connect**, and right after applying a
-  delta. The cloud keeps showing a delta until the board reports that it has
-  caught up.
-- A `delta` is merged into `state.rs` exactly like a WebSocket
-  `update_device` would be.
+The console lists them under **Things → dk2-01 → Device Shadows**: that's
+the hub's device list.
+
+| What happens | What the board does |
+|---|---|
+| A device changes (touchscreen, LAN, cloud) | Publishes **only that device's** named shadow, within ~1 s |
+| Nothing changes | Devices aren't repeated; only the classic `system` report goes out every 10 s (`MQTT_REPORT_INTERVAL`) |
+| (Re)connect | Sends every device, **asks each shadow for pending commands** (`get`), deletes shadows of devices removed while offline, and removes the old `devices` map from the classic shadow (one-time migration from #26/#29) |
+| Delta on `name/<id>/update/delta` | Applies it (`ld7` → M4, others → `state.rs`, merged like `update_device`), then reports and clears `desired` |
+| **Shadow deleted in AWS** (console) | Removes the device from the hub: gone from the touchscreen and LAN clients too |
+| **Device removed on the LAN** (`remove_device`) | Deletes its named shadow in AWS |
+| `ld7`'s shadow deleted in AWS | It's hardware and can't be removed: logs it and recreates the shadow |
+| Device id not valid as a shadow name | Refused by `ws.rs` with a clear error. AWS allows `a-z A-Z 0-9 - _ :`, max 64; `/`, spaces, `+`/`#` would break the topic |
+
+**How the board knows what to send** (`mqtt.rs` → `reporting_task`, the
+only place that publishes): it remembers what it last sent per device
+(`published`) and, whenever something may have changed, compares that with
+what the hub has now (`shadow::changes`): new or changed → report, gone →
+delete. So nothing has to tell it *which* device changed. All topic/JSON
+logic is in `shadow.rs`, pure functions with unit tests.
+
+Two races that had to be closed (both are explained in the code comments):
+- **Cloud deletes a device**: the reporting task removes it from `state.rs`
+  **itself and waits for confirmation** before doing anything else. Otherwise
+  a publish triggered in between (e.g. the LED changing) could still see the
+  device and recreate its shadow.
+- **Our own delete echoes back**: AWS confirms every delete on
+  `delete/accepted`, also the ones the board made. The board recognises its
+  own (the device is already out of `published`) and ignores it.
+
+Also note: after a board reconnects, "applying desired state" can appear
+2–3× for one offline command. That's the delta (triggered by the reconnect
+report) plus the `get/accepted` answer, and it's harmless because
+applying the same state twice changes nothing.
+
+Known limitation: `state.rs` is in memory only, so after a daemon restart
+the hub has forgotten its non-hardware devices, while their shadows stay in
+AWS (they can be deleted in the console). Persisting the device registry on
+`/usr/local` would fix both; not done yet.
 - **`ld7` is special.** It is the board's real LED, and its truth is
   whatever the M4 says, not a stored value. So it isn't in `state.rs`:
   - `rpmsg.rs` writes every M4-confirmed LED state into a Tokio **`watch`
@@ -78,11 +113,11 @@ new delta whenever `reported` differs from it. So after the cloud once said
 "turn it on" again: the old command overrode local control forever. The dev
 broker has no shadow service, so it could never show this.
 
-Fix: after carrying out a delta, the board's report also deletes those
-entries from `desired` (in a shadow update, `null` means "delete this key"):
+Fix: after carrying out a delta, the board's report also deletes
+`desired` (in a shadow update, `null` means "delete"). Per device shadow:
 
 ```json
-{"state":{"reported":{"devices":{"ld7":{"on":true}}},"desired":{"devices":{"ld7":null}}}}
+{"state":{"reported":{"on":true},"desired":null}}
 ```
 
 This is AWS's documented pattern for devices that can also be changed
@@ -150,7 +185,19 @@ WHERE isUndefined(state.reported.system) = false
   typed in the console, so they don't show up as gaps in the graphs.
 
 Action: **CloudWatch logs** → the log group above, IAM role: *Create new
-role* `iot-to-cloudwatch-logs`, batch mode off. Each report becomes its own
+role* `iot-to-cloudwatch-logs`, batch mode off.
+
+**2b. Second IoT Rule for the device shadows (#31):**
+`device_shadows_to_logs`, same log group, **existing** role
+`iot-to-cloudwatch-logs`:
+```sql
+SELECT state.reported AS reported, topic(3) AS thing, topic(6) AS device
+FROM '$aws/things/+/shadow/name/+/update/accepted'
+WHERE isUndefined(state.reported) = false
+```
+`topic(6)` is the device name (`$aws/things/dk2-01/shadow/name/`**`lamp-1`**`/...`).
+Device entries only appear when a device changes, since devices aren't
+repeated on the timer. Each report becomes its own
 log stream with a random name (`shadow_reports_to_logs-<n>`). That's normal
 for this action; queries read across all of them.
 
@@ -163,10 +210,18 @@ generated from the log-group picker; the queries below go after it.
 |---|---|---|
 | CPU & memory (%) | Line | `filter thing = "dk2-01" \| stats avg(reported.system.cpu_percent) as CPU_percent, avg(reported.system.memory.used_percent) as Memory_percent by bin(1m)` |
 | Temperature (°C) | Line | `filter thing = "dk2-01" \| stats avg(reported.system.temperature_c) as Temperature_C by bin(1m)` |
-| Latest status | Table ("View data") | `filter thing = "dk2-01" \| sort @timestamp desc \| limit 1 \| fields reported.system.uptime_s as Uptime_s, reported.system.device_count as Devices, reported.system.local_clients as Clients, reported.system.m4 as M4, reported.system.disk.rootfs_used_percent as Rootfs_percent, reported.devices.ld7.on as LED_on` |
+| Hub status | Table ("View data"), 30m | `filter thing = "dk2-01" and ispresent(reported.system.uptime_s) \| sort @timestamp desc \| limit 1 \| fields reported.system.uptime_s as Uptime_s, reported.system.device_count as Devices, reported.system.local_clients as Clients, reported.system.m4 as M4, reported.system.disk.rootfs_used_percent as Rootfs_percent` |
+| Devices | Table ("View data"), 1w | `filter thing = "dk2-01" and ispresent(device) \| stats latest(reported.on) as On, max(@timestamp) as Last_change by device` |
 
 Temperature gets its own graph because its scale (~50) would flatten the
-percentages. On the dashboard: set auto-refresh (▼ next to the refresh
+percentages. The Devices table uses a long time range (1w) because a device
+that hasn't changed recently still has to show up; it lists the last known
+state, so a device deleted since then stays listed until it ages out.
+
+Gotcha: Logs Insights flattens JSON into leaf fields
+(`reported.system.uptime_s`), so `ispresent(reported.system)` (an object)
+is never true; test a leaf field instead. And `cpu_percent` is the two
+**Cortex-A7** cores (Linux's `/proc/stat`). Linux can't see inside the M4. On the dashboard: set auto-refresh (▼ next to the refresh
 button → 1 minute), and **Save**: autosave is off by default.
 
 First observations (2026-09-23): memory flat at ~17.5 %, CPU ~0.3 % idle,
@@ -273,8 +328,10 @@ X="docker exec uc-mqtt-dev-broker"
 H="-h 127.0.0.1 -p 8883 --cafile /mosquitto/certs/ca.crt"
 O="--cert /mosquitto/certs/operator.crt --key /mosquitto/certs/operator.key"
 $X mosquitto_sub $H $O -t '$aws/things/dk2-01/shadow/#' -v            # watch
-$X mosquitto_pub $H $O -t '$aws/things/dk2-01/shadow/update/delta' \
-   -m '{"state":{"devices":{"ld7":{"on":true}}}}'                     # command
+$X mosquitto_pub $H $O -t '$aws/things/dk2-01/shadow/name/ld7/update/delta' \
+   -m '{"state":{"on":true}}'                                          # command
+$X mosquitto_pub $H $O -t '$aws/things/dk2-01/shadow/name/lamp-1/delete/accepted' \
+   -m '{}'                                        # pretend the cloud deleted lamp-1
 ```
 
 **⚠️ Mosquitto is only a relay, not a shadow service.** On AWS you would
@@ -287,24 +344,38 @@ commands straight to `update/delta`.
 
 **In the console** (IoT Core, region eu-central-1):
 1. **Security → Policies → Create policy** `dk2-shadow-policy`. It allows
-   only the four shadow actions the board needs, for **its own** thing:
+   only the shadow actions the board needs, for **its own** thing (version 2,
+   with the named-shadow lines from #31; edit via *Edit active version* →
+   *Set as active* → *Save as new version*):
    ```json
    {"Version":"2012-10-17","Statement":[
     {"Effect":"Allow","Action":"iot:Connect","Resource":"arn:aws:iot:*:*:client/${iot:Connection.Thing.ThingName}"},
     {"Effect":"Allow","Action":"iot:Publish","Resource":[
       "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/update",
-      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/get"]},
+      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/get",
+      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/*/update",
+      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/*/get",
+      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/*/delete"]},
     {"Effect":"Allow","Action":"iot:Subscribe","Resource":[
       "arn:aws:iot:*:*:topicfilter/$aws/things/${iot:Connection.Thing.ThingName}/shadow/update/delta",
-      "arn:aws:iot:*:*:topicfilter/$aws/things/${iot:Connection.Thing.ThingName}/shadow/get/accepted"]},
+      "arn:aws:iot:*:*:topicfilter/$aws/things/${iot:Connection.Thing.ThingName}/shadow/get/accepted",
+      "arn:aws:iot:*:*:topicfilter/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/*/update/delta",
+      "arn:aws:iot:*:*:topicfilter/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/*/get/accepted",
+      "arn:aws:iot:*:*:topicfilter/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/*/delete/accepted"]},
     {"Effect":"Allow","Action":"iot:Receive","Resource":[
       "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/update/delta",
-      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/get/accepted"]}
+      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/get/accepted",
+      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/*/update/delta",
+      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/*/get/accepted",
+      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/*/delete/accepted"]}
    ]}
    ```
    `${iot:Connection.Thing.ThingName}` = "whichever thing is connected", so
-   one policy serves every board and each one only reaches its own shadow.
-   It only works because the MQTT client ID equals the thing name.
+   one policy serves every board and each one only reaches its own shadows.
+   It only works because the MQTT client ID equals the thing name. If the
+   policy doesn't allow a subscription, AWS drops the whole connection:
+   "connected" followed by an immediate disconnect in the log means check
+   the policy first.
 2. **Things → Create single thing** `dk2-01`, **auto-generate certificate**,
    attach the policy, and download the device certificate, the **private key
    (offered only once)** and `AmazonRootCA1.pem`.
@@ -325,12 +396,13 @@ when you attach it.
 **Testing from the console:** **Test → MQTT test client**:
 - Subscribe to `$aws/things/dk2-01/shadow/#` to see every report, plus
   AWS's own `update/accepted` and `update/documents` answers.
-- Publish to `$aws/things/dk2-01/shadow/update`:
-  `{"state":{"desired":{"devices":{"ld7":{"on":true}}}}}`. AWS computes the
-  delta and the LED switches. `{"state":{"desired":null}}` wipes all
-  pending commands.
-- **Things → dk2-01 → Device Shadows → Classic Shadow** shows the current
-  document, including `system`.
+- Publish to `$aws/things/dk2-01/shadow/name/ld7/update`:
+  `{"state":{"desired":{"on":true}}}`. AWS computes the delta and the LED
+  switches. `{"state":{"desired":null}}` wipes a pending command.
+- **Things → dk2-01 → Device Shadows** lists the devices; select one →
+  **Delete** removes it from the hub. **Classic Shadow** shows `system`.
+- Offline test (verified): stop `backend-daemon`, publish a `desired`, start
+  it again: the LED switches within a second of reconnecting.
 
 ### Gotcha: the ISP's DNS didn't know the new endpoint
 
