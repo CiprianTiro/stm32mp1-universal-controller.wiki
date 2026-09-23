@@ -83,6 +83,15 @@ Useful for one-off troubleshooting, or if you need to inspect the partition tabl
    ssh root@stm32mp1.local
    ```
 
+4. **Put the board's cloud identity back.** Flashing rewrites the `userfs`
+   partition (`/usr/local`), which holds the MQTT certificate and config, so
+   cloud sync is off until you run:
+   ```bash
+   tools/mqtt-dev-broker/provision_board.sh stm32mp1.local <your-PC-IP>
+   ```
+   On first boot, systemd also grows `/` and `/usr/local` to fill their
+   partitions (`df -h / /usr/local` should show ~3.8 GB and ~11 GB). Details: [[Cloud-MQTT]].
+
 ## 🔐 5. Why serial login fails, and how SSH auth actually works
 
 The hardware build (`yocto_layers/build/conf/local.conf`) explicitly clears `EXTRA_IMAGE_FEATURES`, disabling `debug-tweaks`. On this image, **root has no password at all** — not blank, genuinely locked — so typing `root` + any password (or none) at the `login:` prompt always returns `Login incorrect`. This is intentional hardening, not a bug.

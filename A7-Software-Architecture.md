@@ -12,7 +12,9 @@ through the full Yocto/QEMU pipeline. [#10](https://github.com/CiprianTiro/stm32
 (Axum WebSocket server) are both done, as are `mqtt.rs` ([#15](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/15))
 and `rpmsg.rs` ([#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12)).
 `ui_layer` ([#14](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/14))
-runs on the board and toggles LD7 end to end — see [[UI-Layer]]. Device support (camera, vacuum, TV, or otherwise) is
+runs on the board and toggles LD7 end to end — see [[UI-Layer]]. `mqtt.rs`
+was then made production-shaped ([#26](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/26):
+mTLS, AWS Device Shadow, LD7 synced to the cloud as `ld7`) — see [[Cloud-MQTT]]. Device support (camera, vacuum, TV, or otherwise) is
 intentionally general-purpose, not prioritized by category, and has no issue
 filed yet — this page covers the platform layer adapters will plug into
 later, not the adapters themselves.
@@ -26,14 +28,14 @@ graph TD
         Main["main.rs\nspawn subsystems, await shutdown"]
         State["state.rs\nHubState actor"]
         WS["ws.rs\nAxum WebSocket server (#13)"]
-        MQTT["mqtt.rs\nRumqttc client (#15)"]
+        MQTT["mqtt.rs\nRumqttc, mTLS, AWS shadow (#15, #26)"]
         RPMSG["rpmsg.rs\nM4 link (#12)"]
     end
 
     UI["ui_layer — Slint GUI, separate process\nrenders to /dev/fb0 (#14)"]
 
     Mobile["📱 LAN / mobile client"]
-    Cloud["☁️ Cloud device-twin sync"]
+    Cloud["☁️ Cloud: AWS IoT Device Shadow\n(dev: local Mosquitto)"]
     M4["Cortex-M4 firmware, Zephyr (#11)"]
 
     Mobile <-->|WebSocket| WS
@@ -44,11 +46,11 @@ graph TD
     WS --> State
     MQTT --> State
     RPMSG --> State
+    RPMSG -.->|"LED state (watch channel)"| MQTT
 
     classDef done fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1b1b1b;
     classDef planned fill:#f5f5f5,stroke:#757575,stroke-width:1.5px,stroke-dasharray:5 5,color:#1b1b1b;
-    class Main,State,WS done;
-    class MQTT,RPMSG,UI planned;
+    class Main,State,WS,MQTT,RPMSG,UI done;
 ```
 
 Two independent processes, matching the Makefile's `build-a7` target:
