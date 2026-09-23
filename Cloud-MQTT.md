@@ -9,10 +9,14 @@ and scripts: `tools/mqtt-dev-broker/` (its README has the full command list).
 Companion to [[A7-Software-Architecture]] (where `mqtt.rs` sits) and
 [[M4-Firmware]] (the other end of the LED).
 
-Status as of 2026-09-23: verified end to end on the DK2 against a local
-Mosquitto broker that mimics AWS IoT Core (mTLS, AWS topic names, per-device
-access rules). **AWS IoT Core itself is not connected yet**. Switching to
-it is a config change on the board, no code change (see the last section).
+Status as of 2026-09-23: **running against AWS IoT Core** (eu-central-1,
+thing `dk2-01`), verified end to end on the DK2 in both directions. It was
+first developed against a local Mosquitto broker that mimics AWS (mTLS, AWS
+topic names, per-device access rules); switching was a config change on the
+board, no code change. Real AWS then exposed one bug the dev broker couldn't
+(see "Clearing desired" below). Since
+[#29](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/29)
+every report also carries the hub's health (`system` section).
 
 ## 🧭 The shape of it
 
@@ -46,8 +50,9 @@ reported: {"state":{"reported":{"devices":{"ld7":{"on":true},"lamp-1":{"on":fals
 delta:    {"version":7,"state":{"devices":{"ld7":{"on":false}}}, ...}
 ```
 
-- The board publishes `reported` **every 10 s**, **immediately when the LED
-  changes**, **right after every (re)connect**, and right after applying a
+- The board publishes `reported` **every 10 s** (`MQTT_REPORT_INTERVAL` in
+  the env file overrides it), **immediately when any device changes** (the
+  LED, or a `state.rs` device changed over the LAN WebSocket, #29), **right after every (re)connect**, and right after applying a
   delta. The cloud keeps showing a delta until the board reports that it has
   caught up.
 - A `delta` is merged into `state.rs` exactly like a WebSocket
@@ -64,6 +69,51 @@ delta:    {"version":7,"state":{"devices":{"ld7":{"on":false}}}, ...}
 
   Net effect: tapping the screen shows up in the cloud within ~150 ms, and a
   cloud command switches the physical LED within ~150 ms.
+
+### Clearing `desired` after a command (bug found on real AWS)
+
+AWS **keeps** `desired` in the shadow until someone deletes it, and sends a
+new delta whenever `reported` differs from it. So after the cloud once said
+"ld7 on", turning the LED off on the touchscreen made AWS immediately send
+"turn it on" again: the old command overrode local control forever. The dev
+broker has no shadow service, so it could never show this.
+
+Fix: after carrying out a delta, the board's report also deletes those
+entries from `desired` (in a shadow update, `null` means "delete this key"):
+
+```json
+{"state":{"reported":{"devices":{"ld7":{"on":true}}},"desired":{"devices":{"ld7":null}}}}
+```
+
+This is AWS's documented pattern for devices that can also be changed
+locally. `desired` is now only non-empty while a command is in flight.
+
+## 🩺 Health telemetry: the `system` section (#29)
+
+Every report also includes the hub's own health, read by `health.rs` straight
+from `/proc`, `/sys` and `statvfs` (no `top`/`df` processes):
+
+| Field | Meaning | Source |
+|---|---|---|
+| `cpu_percent` | Both cores, busy share **since the previous report** (`null` in the very first one) | two `/proc/stat` readings |
+| `memory.used_percent`, `available_mb` | Based on `MemAvailable`, not `MemFree` (Linux's disk cache counts as available) | `/proc/meminfo` |
+| `temperature_c` | SoC die sensor (`cpu-thermal`) | `/sys/class/thermal/thermal_zone0/temp` |
+| `disk.rootfs_used_percent`, `userfs_used_percent` | Same formula as `df`'s Use% | `statvfs("/")`, `statvfs("/usr/local")` |
+| `uptime_s` | Seconds since boot. **Drops to ~0 after every reboot**, so it's a reboot detector | `/proc/uptime` |
+| `device_count` | Devices the hub manages (`state.rs` + `ld7`) | the report itself |
+| `local_clients` | WebSocket clients connected at that moment (touchscreen UI, phones) | counter in `ws.rs` |
+| `m4` | Cortex-M4 state, e.g. `running`, `offline` | `/sys/class/remoteproc/remoteproc0/state` |
+| `version` | Daemon version, baked in at compile time | `Cargo.toml` |
+
+A value that can't be read becomes `null`; it never blocks the report.
+Verified on the DK2 against AWS on 2026-09-23 (values cross-checked with
+`free`, `df`, `top` on the board; a LAN `update_device` appeared in AWS
+within the same second).
+
+Gotcha while testing: `local_clients` counts clients **at the moment the
+report is built**. A script that connects, sends one message and closes
+right away is usually gone by then, so only long-lived clients (the UI, an
+open phone app) show up.
 
 ## 🔐 Identity and configuration live on the board, not in the image
 
@@ -174,20 +224,81 @@ answer on `update/accepted`. Mosquitto does neither, so with the dev broker:
 listen on `shadow/#` (nothing ever appears on `update/accepted`), and send
 commands straight to `update/delta`.
 
-## ☁️ Switching to AWS IoT Core (next step)
+## ☁️ AWS IoT Core setup (done 2026-09-23)
 
-No code change. In the AWS console: create a Thing `dk2-01`, let AWS
-generate its certificate, and attach a policy allowing only
-`$aws/things/dk2-01/shadow/*`. On the board: Amazon's root CA as `ca.crt`,
-the Thing's certificate and key as `device.crt` / `device.key`, and
-`MQTT_BROKER_HOST=<account>-ats.iot.<region>.amazonaws.com`. This is also the
-first real test of the parts the dev broker can't imitate: AWS computing the
-delta, and `get/accepted` delivering commands sent while offline.
+**In the console** (IoT Core, region eu-central-1):
+1. **Security → Policies → Create policy** `dk2-shadow-policy`. It allows
+   only the four shadow actions the board needs, for **its own** thing:
+   ```json
+   {"Version":"2012-10-17","Statement":[
+    {"Effect":"Allow","Action":"iot:Connect","Resource":"arn:aws:iot:*:*:client/${iot:Connection.Thing.ThingName}"},
+    {"Effect":"Allow","Action":"iot:Publish","Resource":[
+      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/update",
+      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/get"]},
+    {"Effect":"Allow","Action":"iot:Subscribe","Resource":[
+      "arn:aws:iot:*:*:topicfilter/$aws/things/${iot:Connection.Thing.ThingName}/shadow/update/delta",
+      "arn:aws:iot:*:*:topicfilter/$aws/things/${iot:Connection.Thing.ThingName}/shadow/get/accepted"]},
+    {"Effect":"Allow","Action":"iot:Receive","Resource":[
+      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/update/delta",
+      "arn:aws:iot:*:*:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/get/accepted"]}
+   ]}
+   ```
+   `${iot:Connection.Thing.ThingName}` = "whichever thing is connected", so
+   one policy serves every board and each one only reaches its own shadow.
+   It only works because the MQTT client ID equals the thing name.
+2. **Things → Create single thing** `dk2-01`, **auto-generate certificate**,
+   attach the policy, and download the device certificate, the **private key
+   (offered only once)** and `AmazonRootCA1.pem`.
+3. The endpoint (`<id>-ats.iot.eu-central-1.amazonaws.com`) is under
+   **Connect → Domain configurations** (`iot:Data-ATS`), or run
+   `aws iot describe-endpoint --endpoint-type iot:Data-ATS` in CloudShell.
+
+**On the PC / board:** copy the files into `tools/mqtt-dev-broker/certs/aws/`
+(git-ignored) as `ca.crt`, `dk2-01.crt` and `dk2-01.key`, then:
+```bash
+CERTS_DIR=certs/aws ./tools/mqtt-dev-broker/provision_board.sh stm32mp1.local <endpoint>
+```
+(Without `CERTS_DIR` and with the PC's IP, the same script switches back to
+the dev broker.) Note that AWS certificates don't carry the thing name
+(the CN is just "AWS IoT Certificate"); AWS links certificate → thing
+when you attach it.
+
+**Testing from the console:** **Test → MQTT test client**:
+- Subscribe to `$aws/things/dk2-01/shadow/#` to see every report, plus
+  AWS's own `update/accepted` and `update/documents` answers.
+- Publish to `$aws/things/dk2-01/shadow/update`:
+  `{"state":{"desired":{"devices":{"ld7":{"on":true}}}}}`. AWS computes the
+  delta and the LED switches. `{"state":{"desired":null}}` wipes all
+  pending commands.
+- **Things → dk2-01 → Device Shadows → Classic Shadow** shows the current
+  document, including `system`.
+
+### Gotcha: the ISP's DNS didn't know the new endpoint
+
+Right after creating it, the board failed with `failed to lookup address
+information: Name or service not known`. Cloudflare and Google resolved the
+endpoint fine; the ISP's resolver (handed out by the router) kept a cached
+"no such name", probably from a lookup made before the endpoint existed.
+
+Permanent fix, in the image:
+- `recipes-core/resolved-public-dns`: a `resolved.conf.d` drop-in with
+  `DNS=1.1.1.1 8.8.8.8 ...` as **global** servers, used alongside the
+  router's. (`FallbackDNS=` would not have helped: it is only used when no
+  DNS server is known at all, and DHCP always provides some.)
+- `recipes-core/systemd/systemd_%.bbappend`: `RESOLV_CONF = "stub-resolv"`,
+  so `/etc/resolv.conf` points to resolved's stub at `127.0.0.53`. Poky's
+  default ("uplink") lists the raw servers, and programs only ever try the
+  first three, so the router's DNS would never be used, and a network that
+  blocks public DNS would break. Through the stub, resolved asks **all**
+  servers and returns the **first successful** answer.
 
 ## 🧯 Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| `failed to lookup address information` for the AWS endpoint | DNS (see the DNS gotcha above) | Check `resolvectl query <endpoint>`; image without the DNS fix: `resolvectl dns end0 1.1.1.1` until reboot |
+| LED switches back right after a local tap | Stale `desired` in the AWS shadow (daemon older than the "clearing desired" fix) | Publish `{"state":{"desired":null}}` once; update the daemon |
+| `system` fields `null` | That source doesn't exist (e.g. QEMU: no thermal zone, no M4) | Expected |
 | `mqtt: MQTT_BROKER_HOST not set, cloud sync disabled` | No env file (e.g. just flashed) | Run `provision_board.sh` |
 | `cannot read .../device.crt` | Certificates missing | Run `provision_board.sh` |
 | TLS errors right after boot | Clock not synced yet | Normally handled by the NTP wait; check `timedatectl` |
