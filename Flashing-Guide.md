@@ -26,6 +26,20 @@ make build-hw     # if you haven't already, or rebuilt since the last flash
 make flash-hw
 ```
 
+`make build-hw` builds **the whole system**: the Cortex-M4 Zephyr firmware
+first (`make build-m4`, on the host), then the Yocto image (kernel,
+`backend_daemon`, `ui_layer`, plus that M4 firmware and the service that
+starts it at boot). So one full flash leaves the board completely up to
+date, M4 included.
+
+> **Only changed the M4 firmware?** Skip all of this — no switches, no
+> USB, no reboot. With the board running and on the network:
+> ```bash
+> make flash-m4
+> ```
+> builds the firmware, copies it over SSH and restarts the M4 in seconds.
+> See [[M4-Firmware]].
+
 This runs `yocto_layers/flash_hw.sh`, which:
 1. `cd`s into `yocto_layers/build/tmp/deploy/images/stm32mp1` — the flash layout's `.tsv` references binaries (`arm-trusted-firmware/…`, `fip/…`) with paths relative to *this* directory, not to the `.tsv`'s own folder, so the working directory has to be set correctly before invoking the CLI.
 2. Finds `STM32_Programmer_CLI` (checks `PATH`, falls back to the default STM32CubeProgrammer install location).
@@ -110,4 +124,5 @@ A match is byte-for-byte proof for the boot chain. A quicker (non-conclusive) sa
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` on `ssh` | Every reflash regenerates the board's SSH host key | `make flash-hw` does this automatically now; otherwise `ssh-keygen -R stm32mp1.local` |
 | `dd: failed to open '/dev/mmcblk2'` | Wrong eMMC device name assumed | On the DK2 it's `/dev/mmcblk1` — confirm with `cat /proc/partitions` on target (no `lsblk` on this image) |
 | Checksum of `rootfs` partition never matches the local `.ext4` | `rootfs` is mounted `rw` and mutates every boot (`machine-id`, SSH host key, logs) | Checksum `bootfs` instead (§6) — it's never mounted by Linux, so it stays static |
+| UI shows "not connected" / LED button returns an M4 error after boot | M4 firmware not running | `systemctl status m4-firmware` on the board; `cat /sys/class/remoteproc/remoteproc0/state` should say `running` (see [[M4-Firmware]]) |
 | `ssh: Could not resolve hostname stm32mp1.local` | mDNS didn't resolve (client-side `nss-mdns` missing, or board not on network yet) | Check Ethernet link, or find the IP via router DHCP leases / `arp-scan --localnet` |

@@ -9,10 +9,10 @@ verified end-to-end — locally (`cargo test`, and a real external WebSocket
 client exercising every message type including disconnect/reconnect), and
 through the full Yocto/QEMU pipeline. [#10](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/10)
 (backend_daemon skeleton) and [#13](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/13)
-(Axum WebSocket server) are both done. `mqtt.rs` ([#15](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/15)),
-`rpmsg.rs` ([#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12)),
-and `ui_layer` ([#14](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/14))
-remain not yet started. Device support (camera, vacuum, TV, or otherwise) is
+(Axum WebSocket server) are both done, as are `mqtt.rs` ([#15](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/15))
+and `rpmsg.rs` ([#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12)).
+`ui_layer` ([#14](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/14))
+runs on the board and toggles LD7 end to end — see [[UI-Layer]]. Device support (camera, vacuum, TV, or otherwise) is
 intentionally general-purpose, not prioritized by category, and has no issue
 filed yet — this page covers the platform layer adapters will plug into
 later, not the adapters themselves.
@@ -123,7 +123,9 @@ lives in the one shared actor and was never duplicated per-connection.
 client (`ws://127.0.0.1:PORT`) — the same protocol a phone or LAN browser
 uses, not a separate Unix-socket/custom-framing protocol. One server
 implementation to build and maintain, and the touchscreen and any mobile
-client see the identical state-update stream by construction.
+client see the identical state-update stream by construction. Implemented
+at `ws://127.0.0.1:8080/ws`; the first real messages are `set_led` /
+`get_led_state` → `led_state` (#14, details in [[UI-Layer]]).
 
 ## ⚙️ CPU-bound work
 

@@ -5,27 +5,54 @@ it, and what Zephyr's concurrency model gives you on that core. Companion to
 [[A7-Software-Architecture]] (the A7 process split this is the counterpart
 to) and [[Debugging-Backend-Daemon]] (the equivalent doc for the Rust side).
 Covers [#11](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/11)
-(Hello World) and [#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12)
-(RPMsg IPC) — both verified on real hardware, not QEMU (qemuarm64 has no M4
-to emulate).
+(Hello World), [#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12)
+(RPMsg IPC) and the M4 side of [#14](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/14)
+(LED control from the touchscreen, boot-time start) — all verified on real
+hardware, not QEMU (qemuarm64 has no M4 to emulate).
 
 ## 🧩 What exists today
 
-`firmware_m4/` is a [T2-topology](https://docs.zephyrproject.org/latest/develop/west/workspaces.html)
-Zephyr application — its own `west.yml` pins Zephyr `v4.4.2`, rather than
-vendoring the multi-GB Zephyr tree into this repo (same reasoning as keeping
-`poky` etc. out of hand-written directories, via a west workspace instead of
-a submodule). Board target: `stm32mp157c_dk2` — this is Zephyr's upstream
-name, but it matches our F-variant DK2 exactly (same M4 core, same RAM/flash
-carveouts, same 4" MIPI-DSI touch panel); the C/F difference is A7-side
-security features only, invisible to the M4. See `firmware_m4/README.md`
-for the one-time toolchain setup.
+`firmware_m4/` is a Zephyr application; its `west.yml` pins Zephyr
+`v4.4.2`. It's built against a separate, ordinary Zephyr workspace
+(default `~/zephyrproject`, at that same version) rather than vendoring the
+multi-GB Zephyr tree into this repo. Board target: `stm32mp157c_dk2` — this
+is Zephyr's upstream name, but it matches our F-variant DK2 exactly (same M4
+core, same RAM/flash carveouts, same 4" MIPI-DSI touch panel); the C/F
+difference is A7-side security features only, invisible to the M4. See
+`firmware_m4/README.md` for the one-time workspace setup.
 
-`firmware_m4/src/main.c` runs three threads concurrently: a heartbeat
-(toggles `led0`/LD7, prints an incrementing counter once a second — proof
-the whole `west` build → `remoteproc` load/start → observable activity →
-clean stop/start chain works, issue #11) and two more handling the actual
-A7↔M4 link — see below (issue #12).
+> **Don't run `west init -l firmware_m4` inside the repo** (an earlier
+> README said to). It makes the repo root a second, empty west workspace
+> that shadows `~/zephyrproject`, and `make build-m4` then fails with
+> `unknown command "build"`.
+
+Since #14 the firmware is **purely reactive**: no heartbeat, no periodic
+anything. It waits for LED commands from the A7 over RPMsg and drives
+`led0` (LD7) — see §"RPMsg" below. (#11's heartbeat — toggle LD7 + print a
+counter every second — did its job proving the build → load → start → stop
+chain, and was removed once real commands existed, so the LED only ever
+changes when asked.)
+
+## 🛠️ Build and deploy
+
+All from the repo root:
+
+| Command | What it does |
+|---|---|
+| `make build-m4` | Builds only the firmware → `firmware_m4/build/zephyr/zephyr.elf`. Doesn't touch the board. |
+| `make flash-m4` | **Day-to-day loop.** Builds, copies the ELF to the running board over SSH, restarts the M4. Seconds, no USB, no boot switches, no reboot. |
+| `make build-hw` | Builds everything: runs `build-m4` first, then the Yocto image, which packages that ELF. |
+| `make flash-hw` | Flashes the full image (M4 firmware included) — see [[Flashing-Guide]]. |
+
+`make flash-m4` targets `stm32mp1.local`; use
+`make flash-m4 BOARD_HOST=<ip>` if mDNS doesn't resolve on your network.
+The copied ELF survives reboots; the next `make flash-hw` replaces it.
+
+**Why the image build needs a host step:** Zephyr's SDK lives on the host,
+not in the Yocto container, so bitbake never *compiles* the firmware. The
+`m4-firmware` recipe only *packages* the ELF `build-m4` produced —
+`docker-compose.yml` mounts `firmware_m4/` read-only into the container for
+that. This is why `build-hw` depends on `build-m4`.
 
 ## 🔄 How the A7 boots and supervises the M4
 
@@ -41,10 +68,18 @@ as the M4's bootloader and supervisor:
    (reset/clock controller) that only the A7 can touch.
 3. That's the entire mechanism behind:
    ```bash
-   cp zephyr.elf /lib/firmware/rproc-m4-fw   # name comes from the board's DT
+   echo -n rproc-m4-fw > /sys/class/remoteproc/remoteproc0/firmware  # file in /lib/firmware
    echo start > /sys/class/remoteproc/remoteproc0/state
    echo stop  > /sys/class/remoteproc/remoteproc0/state   # clean, no A7 reboot needed
    ```
+   At boot this is done by **`m4-firmware.service`** (from the
+   `m4-firmware` recipe, `recipes-core/m4-firmware/`), ordered before
+   `backend-daemon`. It waits up to ~10 s for `remoteproc0` to appear (the
+   driver can still be probing early in boot), then starts
+   `/lib/firmware/rproc-m4-fw`. By hand: `systemctl restart m4-firmware`.
+   ST's own `st-m4firmware-load.service` is present in the image but
+   disabled — it's hardcoded to ST's demo firmware
+   (`*_OpenAMP_TTY_echo.elf`), so it can't load ours.
 4. The only visibility into the M4 right now is **read-only**: the default
    console (`CONFIG_RAM_CONSOLE`, not a wired UART — see
    `stm32mp157c_dk2_defconfig`) writes into a shared-memory ring buffer that
@@ -52,9 +87,8 @@ as the M4's bootloader and supervisor:
    ```bash
    cat /sys/kernel/debug/remoteproc/remoteproc0/trace0
    # *** Booting Zephyr OS build v4.4.2 ***
-   # M4 heartbeat: 0
-   # M4 heartbeat: 1
-   # ...
+   # Starting application threads!
+   # rpmsg-raw: endpoint ready, LED starts OFF
    watch -n1 cat /sys/kernel/debug/remoteproc/remoteproc0/trace0   # to watch it live
    ```
 
@@ -122,20 +156,32 @@ channel name Linux's in-tree `rpmsg_char` driver auto-binds to
 kernel driver needed (unlike ST's own `rpmsg-client-sample`/`rpmsg-tty`
 sample channels, each of which needs its own dedicated kernel module).
 
-**Protocol v0** (deliberately minimal, not meant to survive Sprint 3 — just
-proves the link works before any real framing exists): A7 sends arbitrary
-text, M4 replies `ACK <n>: <the text>` where `<n>` is a counter kept on the
-M4 side (real state, not just a loopback). Verified live, from
-`backend_daemon`'s own log:
-```
-rpmsg: connected to M4 over /dev/rpmsg0
-rpmsg: sent "ping 1", got "ACK 1: ping 1"
-rpmsg: sent "ping 2", got "ACK 2: ping 2"
-```
+**Protocol (#14)** — one text request per RPMsg message, one text reply
+per request (RPMsg frames each write as one message, so no delimiters):
+
+| Request (A7 → M4) | Reply (M4 → A7) |
+|---|---|
+| `LED ON` | `LED ON` |
+| `LED OFF` | `LED OFF` |
+| `LED STATUS` | `LED ON` or `LED OFF` (unchanged) |
+| anything else | `ERR: unknown command` |
+
+The reply always states the LED's *resulting* state, so the A7 never has to
+guess. (#12's v0 protocol — `ping n` → `ACK <n>: ...` — was only there to
+prove the link, and was replaced.)
+
 `linux_a7/backend_daemon/src/rpmsg.rs` discovers the device dynamically via
 `/sys/class/rpmsg/rpmsgN/name` rather than hardcoding a number — which
 `/dev/rpmsgN` this ends up being depends on boot order, not something to
-assume stays fixed.
+assume stays fixed. It opens the device lazily, on the first command.
+
+**M4 restarts recreate the device.** Restarting the M4 (`make flash-m4`,
+`systemctl restart m4-firmware`) makes the kernel remove and recreate
+`/dev/rpmsgN`. A handle `backend_daemon` opened earlier then points at the
+dead channel and fails with `Broken pipe` on next use. `rpmsg.rs` handles
+this: if a handle opened *before* the current command fails, it reopens the
+device and retries once. Safe because all three commands are idempotent.
+Without the retry, the first tap after every M4 restart showed an error.
 
 ### The bug that took three rebuild cycles to find
 
@@ -218,14 +264,14 @@ Two layers stack on top of each other:
   predictable latency. This is the actual reason the project has an M4 at
   all.
 
-`firmware_m4/src/main.c` now runs three: the implicit main thread (which
-just starts the other two, then runs the heartbeat loop itself — no reason
-to burn a fourth stack on that), an RPMsg management thread (owns the
-vdev/vring setup, pumps mailbox-notify events), and a responder thread
-(owns the `rpmsg-raw` endpoint, builds and sends each `ACK <n>: ...` reply)
-— split so a slow responder can never stall the notify pump other future
-endpoints would share. `K_PRIO_COOP(8)`/`K_PRIO_COOP(7)` respectively —
-lower number wins, so the responder preempts the management thread.
+`firmware_m4/src/main.c` runs two threads: an RPMsg management thread
+(owns the vdev/vring setup, pumps mailbox-notify events) and a responder
+thread (owns the `rpmsg-raw` endpoint, parses each `LED ...` command, sets
+the GPIO, sends the reply) — split so a slow responder can never stall the
+notify pump other future endpoints would share. `K_PRIO_COOP(8)`/
+`K_PRIO_COOP(7)` respectively — lower number wins, so the responder preempts
+the management thread. The implicit main thread just configures the LED
+GPIO, starts those two, and returns.
 
 ### Don't confuse this with Tokio "tasks" on the A7
 
@@ -246,10 +292,18 @@ running inline (see [[A7-Software-Architecture]]).
 
 ## 🐛 Debugging
 
-**printk + rebuild/redeploy** — the loop actually used to build and verify
-this Hello World. Add `printk()` calls, `west build`, `scp zephyr.elf` to
-`/lib/firmware/rproc-m4-fw`, `echo start`, read `trace0`. Fast, no extra
-tooling, good for most logic bugs.
+**printk + `make flash-m4`** — add `printk()` calls, run `make flash-m4`,
+read `trace0` on the board. Fast, no extra tooling, good for most logic
+bugs. Test the protocol without the UI (from the host):
+```bash
+python3 -c "
+import asyncio, websockets, json
+async def m():
+    async with websockets.connect('ws://stm32mp1.local:8080/ws') as w:
+        await w.send(json.dumps({'action': 'set_led', 'on': True}))
+        print(await w.recv())   # {\"type\":\"led_state\",\"on\":true}
+asyncio.run(m())"
+```
 
 **Real breakpoint debugging (documented, not yet exercised on this repo)** —
 the M4 has no flash and is booted by Linux, not by a debugger, so you

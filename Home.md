@@ -129,10 +129,11 @@ To maintain a clean tracking environment for development, all project elements a
 ## 🗓️ 9. Project Tracking
 * **Master Schedule:** [[Project-Schedule]]
 * **A7 Software Architecture (process split, actor-based state, local IPC design):** [[A7-Software-Architecture]]
-* **M4 Firmware** (Zephyr RTOS, `remoteproc` lifecycle, RPMsg protocol, threading model, debugging): [[M4-Firmware]]
+* **M4 Firmware** (Zephyr RTOS, `make flash-m4`, boot-time start, RPMsg LED protocol, threading model, debugging): [[M4-Firmware]]
+* **UI Layer** (Slint on `/dev/fb0`, why it uses a newer Rust than Yocto's, touch/framebuffer bugs found on hardware): [[UI-Layer]]
 * **Debugging `backend-daemon`** (status/logs, `ps` on BusyBox, checking CPU core, memory mapping): [[Debugging-Backend-Daemon]]
 * **DK2 Boot Chain (flashing vs. network boot):** [[Boot-Chain]]
-* **Flashing Procedure (step-by-step, `make flash-hw`, troubleshooting):** [[Flashing-Guide]]
+* **Flashing Procedure (step-by-step, `make build-hw` + `make flash-hw`, troubleshooting):** [[Flashing-Guide]]
 * **Network Boot (TFTP/NFS dev loop, `make netboot`):** [[Network-Boot]]
 * **Live Agile Kanban Board:** [Agile Sprint Kanban Platform](https://github.com/users/CiprianTiro/projects/1)
     * *Note: Please ensure you are logged into GitHub to view the project tracking pipelines across Sprint 1, 2, and 3 deliverables.*

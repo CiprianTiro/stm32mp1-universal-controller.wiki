@@ -54,7 +54,7 @@ graph TD
 U-Boot → kernel boots → kernel execs PID 1 (systemd) → systemd starts units in dependency order → the app is one of those units
 ```
 
-`backend_daemon` and the Slint UI each get packaged with their own systemd `.service` unit by their bitbake recipe ([#10](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/10), [#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12)), `WantedBy=multi-user.target` (or the graphical equivalent), so they launch automatically every boot with no manual step.
+`backend_daemon` and the Slint UI each get packaged with their own systemd `.service` unit by their bitbake recipe ([#10](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/10), [#12](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/12)), `WantedBy=multi-user.target` (or the graphical equivalent), so they launch automatically every boot with no manual step. The same goes for the Cortex-M4: `m4-firmware.service` loads and starts the Zephyr firmware via `remoteproc` before `backend_daemon` comes up ([[M4-Firmware]]).
 
 **"Is the app the only process running?"** No — and that's not the right goal on Linux. There's always a real process tree underneath: kernel threads, `systemd`, `journald`, `udevd`, `sshd`. Trying to force a single process fights the OS, which is exactly why the M4 side runs a bare RTOS instead for genuine single-purpose determinism. The actual goal is **minimal, not singular**: no unused daemons, nothing else drawing to `/dev/fb0`, no `getty` competing for the display — the app is the only thing the *user* sees, even though the OS underneath is doing its normal thing quietly.
 
