@@ -68,6 +68,70 @@ U-Boot → kernel boots → kernel execs PID 1 (systemd) → systemd starts unit
 | Verified (secure) boot | BootROM → TF-A → U-Boot → kernel each verify the next stage's signature against an OTP-fused root of trust; **provisioning OTP fuses is irreversible per board** | Planned, [#18](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/18) |
 | Read-only rootfs | Root mounts read-only with a small writable overlay for logs/state, so nothing persists across reboot even if something got in | Planned, [#18](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/18) |
 
+## ⏱️ From power-on to the UI (#59)
+
+What the screen shows, and why:
+
+| Kernel time | Screen | What's happening |
+|---|---|---|
+| (before 0) | **Welcome image** (house icon, "Universal Controller", "Starting…") | U-Boot shows `splash_portrait.bmp` from bootfs as the boot menu's background. |
+| 0 – ~11.7 s | same image | The kernel keeps U-Boot's framebuffer through a stand-in driver, **simpledrm** (`/dev/fb0` = `simpledrmdrmfb`), so the picture stays up. |
+| ~11.7 s | same picture **+ moving dots** | udev loads the real display driver (**stm**, `stmdrmfb`), which resets the panel and replaces `/dev/fb0`. The UI, already running and waiting for exactly this, draws its welcome screen within ~0.1 s. |
+| ~15 s | normal screen | backend_daemon answers the UI's WebSocket. |
+
+The boot image has no dots on purpose: a picture can't animate, and dots
+that stand still for 10 s look like a frozen boot. They appear, already
+moving, when the UI takes over.
+
+**Measured on the DK2 (normal reboot), before → after #59:**
+
+| | Before | After |
+|---|---|---|
+| Kernel | 5.4 s | 3.2 s (`quiet`) |
+| UI on screen | 22.0 s | **11.7 s** |
+| Backend ready | 21.7 s | 14.8 s |
+| Boot finished | 22.5 s | 15.9 s |
+
+**What changed, and where:**
+- **Welcome image:** `tools/welcome/make_welcome.py` draws the design once
+  (Pillow): the BMPs for U-Boot (`meta-universal-controller/recipes-bsp/u-boot/
+  u-boot-stm32mp-splash/`, installed through a `.bbappend` in place of ST's
+  logo) and `welcome.png` for the UI. Change the design there, never by
+  editing the images.
+- **Boot menu wait 2 s → 1 s** (`stm32mp-extlinux.bbappend`,
+  `UBOOT_EXTLINUX_TIMEOUT = "1"`, in tenths of a second, rounded up to whole
+  seconds). ⚠️ **Never `0`:** the menu has a `menu title`, which makes U-Boot
+  treat it as interactive, and a timeout of 0 then means *wait for input
+  forever*, so the board would only boot with someone at the serial console.
+- **`quiet`** on the kernel command line: boot messages no longer go out over
+  the 115200-baud serial console (the kernel waits for each line).
+  `dmesg`/`journalctl -k` still have every line.
+- **ui-layer starts first thing** (`DefaultDependencies=no`), not after the
+  whole base system. It needs neither `/usr/local` nor the network: it waits
+  for the real display driver itself and keeps retrying the touch panel and
+  the backend. See [[UI-Layer]].
+- **ofono and rpcbind** (telephony, NFS helper) are still installed but no
+  longer started (`SYSTEMD_AUTO_ENABLE = "disable"` bbappends); LTE (#55)
+  can switch ofono back on.
+
+**The first boot after a flash is slow on purpose:** systemd-growfs grows
+the freshly flashed rootfs (~150 MB) to the whole 4 GB partition. That took
+36 s and held up `/usr/local`, so the backend came up at ~49 s. It's a
+one-time cost. Compare reboots with reboots.
+
+### Gotcha: ST's partition splitter kept deleted files in the image
+
+Found while disabling ofono/rpcbind: they kept starting. ST's
+`image_types-stsplitpartitions.bbclass` copies the finished rootfs into
+`${WORKDIR}/splitted_rootfs` with `cp -ar`, and that folder is **never
+emptied between builds**. New files arrive, but anything *removed* from the
+image stays there and keeps being flashed (here: the old "enable" links).
+Fixed in `universal-controller-image.bb` with
+`do_image_stsplitpartitions[cleandirs]`, which empties the `splitted_*`
+folders before every image. If a removed file ever "comes back" on the
+board, check the flashed image rather than the rootfs folder:
+`debugfs -R "ls -l /path" .../universal-controller-image-stm32mp1.splitted-rootfs.ext4`.
+
 ## 🏁 First-boot sequence, step by step
 
 1. **Build.** `./run_build.sh hardware` produces TF-A, U-Boot, the FIP, kernel `Image`, device trees (including `stm32mp157f-dk2.dtb`), the rootfs, and a FlashLayout `.tsv`.
