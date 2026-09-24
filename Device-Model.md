@@ -178,7 +178,10 @@ room then name, updated by events only (no polling). Tapping a toggle or
 releasing the level bar sends a `command`; the row changes when the
 backend confirms. The level bar keeps the released value on screen until
 the confirmation arrives (or 2 s pass, if the command was refused), which
-avoids a visible jump back.
+avoids a visible jump back. On a device that also has a `switch`, the level
+bar is greyed out and ignores touches while it's off (it still shows the
+level it will turn on with). That's a rule of the screen only; the protocol
+still accepts a level change while off, so an app or automation can preset it.
 
 **Accented names render:** the software renderer only draws characters
 embedded at build time. `theme.slint`'s `Glyphs` lists the accented Latin

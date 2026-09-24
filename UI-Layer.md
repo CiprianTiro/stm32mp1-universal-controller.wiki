@@ -167,6 +167,24 @@ Touch calibration needed nothing: the panel reports X 0–479, Y 0–799, the
 same as the screen, with no axis swap (logged at startup, see
 `journalctl -u ui-layer`).
 
+## 🖼️ No half-drawn frames: a hidden buffer (found in #34)
+
+Slint draws a frame in layers (a row's background, a toggle's track, its
+knob, the anti-aliased edges), touching the same pixels several times. The
+display controller reads the framebuffer about 60 times a second, whenever it
+likes. As long as Slint drew **straight into the framebuffer**, the screen
+sometimes showed a half-drawn frame, visible on the DK2 as flickering pixels
+while a toggle's knob slid across.
+
+Now every frame is drawn into a hidden buffer (`FbRenderer::back`, same
+layout as the framebuffer, ~800 KB), and only the **finished, changed
+rectangles** (which `render()` returns) are copied to the screen, one
+`memcpy` per line. The screen never sees an in-between state. What's left
+is that the copy isn't synchronized with the display's refresh (no vsync
+with plain fbdev); a tear during that short copy is possible in theory but
+wasn't visible. The complete fix (DRM page flipping with vsync) belongs to
+the UI sprint (#38) if it's ever needed.
+
 ## ⚡ CPU usage: the loop must always sleep (found in #31)
 
 Tapping the button quickly made the dashboard's CPU graph jump. Measured per
