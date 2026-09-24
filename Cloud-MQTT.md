@@ -88,10 +88,23 @@ Also note: after a board reconnects, "applying desired state" can appear
 report) plus the `get/accepted` answer, and it's harmless because
 applying the same state twice changes nothing.
 
-Known limitation: `state.rs` is in memory only, so after a daemon restart
-the hub has forgotten its non-hardware devices, while their shadows stay in
-AWS (they can be deleted in the console). Persisting the device registry on
-`/usr/local` would fix both; not done yet.
+**Across restarts (#33):** devices are saved on `/usr/local` (see
+[[A7-Software-Architecture]], "Persistent device registry"), so they come
+back after a restart. That leaves one gap: a device removed while AWS
+was unreachable, followed by a restart before reconnecting. AWS can only
+*list* a thing's named shadows through its HTTPS API, not over MQTT, so
+the board can't ask "which shadows exist?". So `mqtt.rs` saves that list
+itself (`shadows.json`: the ids it has published). At start those ids are
+put back into `published`, and the first sync after connecting deletes
+every shadow whose device is gone (`mqtt: fan was removed, deleting its
+shadow`). `ld7` is left out, since it's hardware and its shadow is never stale.
+Verified on the DK2 by blocking the AWS endpoint in `/etc/hosts`, removing a
+device, restarting, and unblocking. Shadows created *before* #33 aren't in the
+list; delete those once by hand in the console.
+
+The dashboard's Devices table still lists a deleted device: it's built from
+the log history (last reported state), not from AWS. The console
+(Things → dk2-01 → Device Shadows) is the real list.
 - **`ld7` is special.** It is the board's real LED, and its truth is
   whatever the M4 says, not a stored value. So it isn't in `state.rs`:
   - `rpmsg.rs` writes every M4-confirmed LED state into a Tokio **`watch`
@@ -250,8 +263,10 @@ stored on the eMMC's **`userfs`** partition, mounted at `/usr/local`:
 - `/usr/local` survives rootfs updates (RAUC, #16) and stays writable once the
   rootfs becomes read-only (#18). Stretch goal not done: keeping the key in
   OP-TEE secure storage.
-- **A full `make flash-hw` rewrites userfs**, so the identity has to be put
-  back afterwards: `tools/mqtt-dev-broker/provision_board.sh stm32mp1.local <PC-IP>`.
+- **`make flash-hw` keeps userfs** (#56), so the identity survives a
+  reflash. Only `FULL_FLASH=1 make flash-hw` wipes it; then either
+  `make restore-userfs` (backup taken automatically before flashing) or
+  re-run `provision_board.sh`. See [[Flashing-Guide]].
 
 ### Gotcha: the filesystems were far smaller than their partitions
 
@@ -322,7 +337,7 @@ matter. For a subscribe request, it very much did.
 cd tools/mqtt-dev-broker
 ./gen_certs.sh <PC-IP> && ./gen_certs.sh <PC-IP> operator   # once
 docker compose up -d                                        # broker on :8883
-./provision_board.sh stm32mp1.local <PC-IP>                 # after every flash
+./provision_board.sh stm32mp1.local <PC-IP>                 # once per board (kept across flashes)
 
 X="docker exec uc-mqtt-dev-broker"
 H="-h 127.0.0.1 -p 8883 --cafile /mosquitto/certs/ca.crt"
@@ -430,7 +445,7 @@ Permanent fix, in the image:
 | `failed to lookup address information` for the AWS endpoint | DNS (see the DNS gotcha above) | Check `resolvectl query <endpoint>`; image without the DNS fix: `resolvectl dns end0 1.1.1.1` until reboot |
 | LED switches back right after a local tap | Stale `desired` in the AWS shadow (daemon older than the "clearing desired" fix) | Publish `{"state":{"desired":null}}` once; update the daemon |
 | `system` fields `null` | That source doesn't exist (e.g. QEMU: no thermal zone, no M4) | Expected |
-| `mqtt: MQTT_BROKER_HOST not set, cloud sync disabled` | No env file (e.g. just flashed) | Run `provision_board.sh` |
+| `mqtt: MQTT_BROKER_HOST not set, cloud sync disabled` | No env file (new board, or `FULL_FLASH=1`) | `make restore-userfs`, or run `provision_board.sh` |
 | `cannot read .../device.crt` | Certificates missing | Run `provision_board.sh` |
 | TLS errors right after boot | Clock not synced yet | Normally handled by the NTP wait; check `timedatectl` |
 | TLS "certificate not valid for name" | PC's IP changed since `gen_certs.sh` | Delete `certs/server.*`, re-run `gen_certs.sh <new-IP>`, restart broker |

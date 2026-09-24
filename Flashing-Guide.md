@@ -40,11 +40,38 @@ date, M4 included.
 > builds the firmware, copies it over SSH and restarts the M4 in seconds.
 > See [[M4-Firmware]].
 
+> **Start with the board running normally** (SW1 still in `1/1`, on the
+> network). `flash-hw` first backs up `/usr/local` from it; only switch SW1 to
+> recovery mode when the script asks. Otherwise the backup is skipped
+> (`board not reachable, no backup taken`), and the flash itself still works.
+
 This runs `yocto_layers/flash_hw.sh`, which:
+0. **Backs up `/usr/local/etc` and `/usr/local/var`** (board identity + device
+   registry) over SSH to `yocto_layers/userfs-backups/<date-time>/userfs.tar.gz`
+   on the PC. Git-ignored and readable only by you, because it contains the device's
+   private key. 5 s timeout, no password prompt: an unreachable board just
+   means no backup.
 1. `cd`s into `yocto_layers/build/tmp/deploy/images/stm32mp1` — the flash layout's `.tsv` references binaries (`arm-trusted-firmware/…`, `fip/…`) with paths relative to *this* directory, not to the `.tsv`'s own folder, so the working directory has to be set correctly before invoking the CLI.
 2. Finds `STM32_Programmer_CLI` (checks `PATH`, falls back to the default STM32CubeProgrammer install location).
 3. Prompts you to confirm SW1 is in recovery mode and the board is plugged in.
-4. Runs `STM32_Programmer_CLI -c port=usb1 -w <FlashLayout.tsv>`, which writes **every** partition the layout defines — bootloader stages (`fsbl-boot`, `fip-boot`, `fsbl1`, `fsbl2`, `fip-a`, `fip-b`) and the filesystem partitions (`bootfs`, `vendorfs`, `rootfs`, `userfs`) — in one pass. There's no diffing against what's already on the eMMC, so bootloader and rootfs always stay in sync.
+4. Runs `STM32_Programmer_CLI -c port=usb1 -w <FlashLayout>-keep-userfs.tsv`, which writes every partition — bootloader stages (`fsbl-boot`, `fip-boot`, `fsbl1`, `fsbl2`, `fip-a`, `fip-b`) and the filesystems (`bootfs`, `vendorfs`, `rootfs`) — in one pass, **except `userfs`**. There's no diffing against what's already on the eMMC, so bootloader and rootfs always stay in sync.
+
+   **Why userfs is skipped (#56):** `/usr/local` holds what makes a board
+   *this* board: the AWS certificate/key, `backend-daemon.env`, and the
+   device registry. None of it is in the image. The script flashes a copy of
+   the layout where the userfs line's first column is changed from `P`
+   (program) to `PE` (create the partition, leave it empty, i.e. don't write
+   anything into it), with the image column set to `none`. The existing
+   contents stay. A brand-new board gets an empty partition, which the fstab
+   option `x-systemd.makefs` formats on first boot. Verified on the DK2
+   (2026-09-24): a marker file, the MQTT connection and the devices all
+   survived a reflash.
+
+   **To wipe it on purpose** (e.g. to test a fresh board):
+   `FULL_FLASH=1 make flash-hw`. The backup from step 0 is still taken, and
+   `make restore-userfs` puts it back (stops the daemon, unpacks the newest
+   backup onto the board, starts the daemon). An older backup:
+   `./yocto_layers/restore_userfs.sh yocto_layers/userfs-backups/<date-time>/userfs.tar.gz`.
 5. Clears the stale SSH host key for `stm32mp1.local` from `~/.ssh/known_hosts` (see §5) — every reflash regenerates a fresh host key, so without this step `ssh` refuses to connect with a "REMOTE HOST IDENTIFICATION HAS CHANGED" warning.
 6. Reminds you to flip SW1 back to `1/1` and power-cycle.
 
@@ -83,11 +110,12 @@ Useful for one-off troubleshooting, or if you need to inspect the partition tabl
    ssh root@stm32mp1.local
    ```
 
-4. **Put the board's cloud identity back.** Flashing rewrites the `userfs`
-   partition (`/usr/local`), which holds the MQTT certificate and config, so
-   cloud sync is off until you run:
+4. **Cloud identity:** nothing to do after a normal `make flash-hw`, because
+   `/usr/local` is kept (§2). Only on a brand-new board or after
+   `FULL_FLASH=1` is cloud sync off until you run `make restore-userfs`, or
+   provision it from scratch:
    ```bash
-   tools/mqtt-dev-broker/provision_board.sh stm32mp1.local <your-PC-IP>
+   CERTS_DIR=certs/aws tools/mqtt-dev-broker/provision_board.sh stm32mp1.local <AWS-endpoint>
    ```
    On first boot, systemd also grows `/` and `/usr/local` to fill their
    partitions (`df -h / /usr/local` should show ~3.8 GB and ~11 GB). Details: [[Cloud-MQTT]].

@@ -6,8 +6,9 @@ overview on [[Home]]; this page is the module-level detail behind it.
 
 Status as of 2026-09-24 (updated): see the paragraph below for the original
 build-up; since then `health.rs` (hub health in the cloud, #29) and
-`shadow.rs` (one AWS named shadow per device, #31) were added, and the next
-steps (persistent device registry, capability-based device model, LAN
+`shadow.rs` (one AWS named shadow per device, #31) and `store.rs` (the
+persistent device registry, #33, see below) were added, and the next
+steps (capability-based device model, LAN
 pairing/authentication for the Flutter app) are planned in [[Project-Schedule]].
 
 Status as of 2026-09-22: `state.rs` and `ws.rs` are both implemented and
@@ -128,6 +129,87 @@ back-to-back against a running `backend_daemon` (`connection 1` sets a
 device's state and disconnects; `connection 2` reconnects and asks for it)
 — the second connection saw the first connection's update, proving the data
 lives in the one shared actor and was never duplicated per-connection.
+
+## 💾 Persistent device registry (`store.rs`, #33)
+
+The actor's map is still the one live copy, but since #33 it's also saved to
+the `userfs` partition, so devices survive a restart, a reboot and a power
+cut:
+
+```
+/usr/local/var/lib/universal-controller/     (mode 700, files 600)
+├── devices.json        the registry (latest copy)
+├── devices.json.prev   the copy before it (fallback)
+├── shadows.json(.prev) which AWS shadows exist (see Cloud-MQTT)
+└── *.bad               a copy found damaged at start, kept for inspection
+```
+
+Override the folder with `HUB_DATA_DIR=...` (e.g. when running the daemon on
+the PC).
+
+**File format:** one header line, then JSON:
+```
+UCSTORE schema=1 len=67 crc32=67a86d74
+{
+  "lamp-1": { "on": true },
+  ...
+}
+```
+- `schema`: the payload's layout version. When the capability model (#34)
+  changes it, the loader converts old files instead of rejecting them.
+- `len`: catches a file cut short by a power loss.
+- `crc32`: catches accidental damage (a torn write, a bad flash cell). It
+  does **not** stop deliberate tampering, because anyone who edits the file can
+  recompute it. That's what signatures are for (see [[Security-Plan]]).
+  Hand-written in `store.rs` (15 lines, checked against the standard test
+  value) rather than a new crate, to keep the bitbake crate list unchanged.
+
+**Saving, power-loss safe** (`Store::save`):
+1. Write the complete new copy to `devices.json.tmp`, `fsync` it.
+2. Rename the current copy to `.prev`, but only if it's intact, so a copy
+   that went bad can never push a good `.prev` out.
+3. Rename `.tmp` to `devices.json`.
+4. `fsync` the directory: a rename changes the directory, and without this the
+   rename itself could be lost at power-off.
+
+A rename swaps a file in one step, so wherever the power goes, one complete,
+checksummed copy exists. A cut during step 1 leaves a broken `.tmp`, which is
+ignored. A cut between steps 2 and 3 leaves no `devices.json` but a good
+`.prev`, which is loaded.
+
+**Loading** (at start, before the actor runs): latest copy, else `.prev`.
+Every outcome is logged:
+
+| Log line | Meaning |
+|---|---|
+| `store: no device registry yet ... starting empty` | First start (or userfs wiped). |
+| `state: N device(s) loaded` | Normal. |
+| `store: WARNING ... latest copy unusable (checksum mismatch ...) -- using the PREVIOUS copy` | Damage detected; the latest copy is now `devices.json.bad`. The last change may be lost. |
+| `store: ERROR ... no usable copy ... starting EMPTY` | Both copies damaged, both kept as `*.bad`. |
+
+"Unusable" also covers a correct checksum with content this daemon can't
+read (a newer `schema`), so a downgrade never misreads a newer file.
+
+**Who writes, and when:** `state.rs` encodes the whole registry after every
+*real* change (setting a lamp that's already on to "on" costs no write) and
+hands it to a writer task over a `watch` channel. That channel only holds the
+latest value, so a burst of changes during one slow `fsync` ends in one more
+write, not one per change. There's also only one writer, so an older state can
+never overwrite a newer one. The `fsync`s run in `spawn_blocking`, never on
+the async worker threads. The file is sorted by device id, so saving the same
+devices twice gives identical bytes.
+
+**Verified on the DK2 (2026-09-24):** devices survive `reboot` and pulling the
+power right after a change. A one-character change to `devices.json` was
+detected (`checksum mismatch`), the file moved to `.bad`, and `.prev` loaded.
+
+**Adding devices by hand** until the add-device wizard exists:
+`tools/hub_ws.py`, a small client for the WebSocket API:
+```bash
+python3 tools/hub_ws.py stm32mp1.local set lamp-1 on=true brightness=80
+python3 tools/hub_ws.py stm32mp1.local list
+python3 tools/hub_ws.py stm32mp1.local remove lamp-1
+```
 
 ## 🔌 Local IPC: `ui_layer` ↔ `backend_daemon`
 
