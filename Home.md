@@ -135,6 +135,7 @@ To maintain a clean tracking environment for development, all project elements a
 * **UI Layer** (Slint on `/dev/fb0`, why it uses a newer Rust than Yocto's, touch/framebuffer bugs found on hardware): [[UI-Layer]]
 * **Debugging `backend-daemon`** (status/logs, `ps` on BusyBox, checking CPU core, memory mapping): [[Debugging-Backend-Daemon]]
 * **DK2 Boot Chain (flashing vs. network boot):** [[Boot-Chain]]
+* **Device Model and Protocol v2** (capabilities, validation, the WebSocket API the app uses, AWS shadow format, migration): [[Device-Model]]
 * **Network and WiFi** (Ethernet/WiFi fallback, WiFi setup on the touchscreen, WiFi country, where the password lives): [[Network-and-WiFi]]
 * **Flashing Procedure (step-by-step, `make build-hw` + `make flash-hw`, troubleshooting):** [[Flashing-Guide]]
 * **Network Boot (TFTP/NFS dev loop, `make netboot`):** [[Network-Boot]]

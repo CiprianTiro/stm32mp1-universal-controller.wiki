@@ -61,7 +61,7 @@ the hub's device list.
 | A device changes (touchscreen, LAN, cloud) | Publishes **only that device's** named shadow, within ~1 s |
 | Nothing changes | Devices aren't repeated; only the classic `system` report goes out every 10 s (`MQTT_REPORT_INTERVAL`) |
 | (Re)connect | Sends every device, **asks each shadow for pending commands** (`get`), deletes shadows of devices removed while offline, and removes the old `devices` map from the classic shadow (one-time migration from #26/#29) |
-| Delta on `name/<id>/update/delta` | Applies it (`ld7` → M4, others → `state.rs`, merged like `update_device`), then reports and clears `desired` |
+| Delta on `name/<id>/update/delta` | Turns each `desired.capabilities.<cap>` into a command through `control.rs` (same checks as the touchscreen; `ld7` → M4), then reports and clears `desired`. Since #34, see [[Device-Model]] |
 | **Shadow deleted in AWS** (console) | Removes the device from the hub: gone from the touchscreen and LAN clients too |
 | **Device removed on the LAN** (`remove_device`) | Deletes its named shadow in AWS |
 | `ld7`'s shadow deleted in AWS | It's hardware and can't be removed: logs it and recreates the shadow |
@@ -224,7 +224,7 @@ generated from the log-group picker; the queries below go after it.
 | CPU & memory (%) | Line | `filter thing = "dk2-01" \| stats avg(reported.system.cpu_percent) as CPU_percent, avg(reported.system.memory.used_percent) as Memory_percent by bin(1m)` |
 | Temperature (°C) | Line | `filter thing = "dk2-01" \| stats avg(reported.system.temperature_c) as Temperature_C by bin(1m)` |
 | Hub status | Table ("View data"), 30m | `filter thing = "dk2-01" and ispresent(reported.system.uptime_s) \| sort @timestamp desc \| limit 1 \| fields reported.system.uptime_s as Uptime_s, reported.system.device_count as Devices, reported.system.local_clients as Clients, reported.system.m4 as M4, reported.system.disk.rootfs_used_percent as Rootfs_percent` |
-| Devices | Table ("View data"), 1w | `filter thing = "dk2-01" and ispresent(device) \| stats latest(reported.on) as On, max(@timestamp) as Last_change by device` |
+| Devices | Table ("View data"), 1w | `filter thing = "dk2-01" and ispresent(device) \| stats latest(reported.name) as Name, latest(reported.capabilities.switch.on) as On, latest(reported.capabilities.dimmer.level) as Level, max(@timestamp) as Last_change by device` (since #34; before: `latest(reported.on)`) |
 
 Temperature gets its own graph because its scale (~50) would flatten the
 percentages. The Devices table uses a long time range (1w) because a device

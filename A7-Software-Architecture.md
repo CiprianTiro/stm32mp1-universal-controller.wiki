@@ -218,8 +218,8 @@ client (`ws://127.0.0.1:PORT`) — the same protocol a phone or LAN browser
 uses, not a separate Unix-socket/custom-framing protocol. One server
 implementation to build and maintain, and the touchscreen and any mobile
 client see the identical state-update stream by construction. Implemented
-at `ws://127.0.0.1:8080/ws`; the first real messages are `set_led` /
-`get_led_state` → `led_state` (#14, details in [[UI-Layer]]).
+at `ws://127.0.0.1:8080/ws`; since #34 it speaks protocol v2 (devices with
+capabilities, commands, pushed events), see [[Device-Model]].
 
 ## ⚙️ CPU-bound work
 

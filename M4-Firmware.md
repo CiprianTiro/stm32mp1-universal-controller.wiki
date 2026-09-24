@@ -294,14 +294,14 @@ running inline (see [[A7-Software-Architecture]]).
 
 **printk + `make flash-m4`** — add `printk()` calls, run `make flash-m4`,
 read `trace0` on the board. Fast, no extra tooling, good for most logic
-bugs. Test the protocol without the UI (from the host):
+bugs. Test the protocol without the UI (from the host; or simply `python3 tools/hub_ws.py stm32mp1.local on ld7`):
 ```bash
 python3 -c "
 import asyncio, websockets, json
 async def m():
     async with websockets.connect('ws://stm32mp1.local:8080/ws') as w:
-        await w.send(json.dumps({'action': 'set_led', 'on': True}))
-        print(await w.recv())   # {\"type\":\"led_state\",\"on\":true}
+        await w.send(json.dumps({'action': 'command', 'id': 'ld7', 'capability': 'switch', 'value': {'on': True}}))
+        print(await w.recv())   # {\"type\":\"device\",\"device\":{\"id\":\"ld7\",...}}
 asyncio.run(m())"
 ```
 

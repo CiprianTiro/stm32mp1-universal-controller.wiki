@@ -10,12 +10,16 @@ end of the LED button).
 
 ## 🧩 What it does today
 
-One screen, one button: "LED is OFF" / "Turn ON". Tapping it sends
-`{"action":"set_led","on":true}` to `backend_daemon`'s WebSocket
-(`ws://127.0.0.1:8080/ws`), which forwards `LED ON` to the M4 over RPMsg;
-the M4 drives LD7 and replies with the LED's state, which flows back to the
-screen. The UI never flips its own label — it only shows what the daemon
-confirms, per the "dumb UI" rule in [[A7-Software-Architecture]].
+The main screen lists every device, each drawn from its capabilities
+(toggle, level bar, color swatch, readings; see [[Device-Model]]). The board
+LED LD7 is one of them. Tapping its toggle sends
+`{"action":"command","id":"ld7","capability":"switch","value":{"on":true}}` to
+`backend_daemon`'s WebSocket (`ws://127.0.0.1:8080/ws`), which forwards
+`LED ON` to the M4 over RPMsg; the M4 drives LD7 and confirms, and the
+backend pushes a `device_changed` event back to the screen. The UI never
+flips its own toggle; it only shows what the daemon confirms, per the
+"dumb UI" rule in [[A7-Software-Architecture]]. (Before #34 this was one
+LED button using `set_led`, polled every second.)
 
 ```
 touch panel ──evdev──▶ ui_layer ──WebSocket──▶ backend_daemon ──RPMsg──▶ M4 ──GPIO──▶ LD7
