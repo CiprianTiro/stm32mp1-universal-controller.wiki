@@ -36,7 +36,7 @@ Example: the device registry (#33) gets a checksum plus a fallback copy
 | 4 | **Updates** | RAUC: only signed bundles accepted; A/B slots roll back a broken or interrupted update | #16 |
 | 5 | **Secrets** | AWS key, pairing keys, credentials, WiFi passwords in **OP-TEE secure storage** (encrypted, bound to this chip) | #50 (today: files on `/usr/local`, mode 600) |
 | 6 | **Cloud** | mTLS with per-device X.509 certificate; AWS policy lets each board reach only its own shadows; certificate revocable | ✅ #26, #31 |
-| 7 | **Local network** | Pairing with a code shown on the hub screen, per-client credentials (revocable), `wss://` with pinned hub certificate | #35 (today: open `ws://` on the LAN!) |
+| 7 | **Local network** | Pairing with a code/QR shown on the hub screen, per-client keys (only hashes stored, revocable), `wss://` with pinned hub certificate, touchscreen on loopback only | ✅ #35, see [[Local-Security]] |
 | 8 | **Running system** | Services as unprivileged users, systemd sandboxing, nftables default-deny, SSH off in production, key-only root SSH in dev | #37 (key-only SSH ✅ #8) |
 | 9 | **Code** | Rust (no buffer overflows / use-after-free), `cargo audit`/`cargo deny`, fuzzing of every parser of outside input | Rust ✅; audits #37; fuzzing #52 |
 | 10 | **Add-on devices** | ESP32: secure boot v2 + flash encryption, certificate issued by the hub at pairing, mutual TLS | #42 |
@@ -52,6 +52,7 @@ undone**. A wrong key or a missing signature bricks the board. Therefore:
 4. the main board only if actually wanted.
 
 ## 🔗 Related
+- [[Local-Security]]: pairing, keys, `wss://`, certificate pinning (#35)
 - [[Cloud-MQTT]]: mTLS, AWS policy, per-device shadows
 - [[Flashing-Guide]]: key-only root SSH
 - [[Project-Schedule]]: where each issue sits in the roadmap

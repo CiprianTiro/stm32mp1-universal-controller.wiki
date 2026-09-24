@@ -61,7 +61,12 @@ line in `set_capability`. Nothing else changes.
 More sources arrive with their drivers (Zigbee #46, ESP32 IR #42). Clients
 can only **add** `virtual` devices; hardware appears through its driver.
 
-## 🔌 Protocol v2 (`ws://<hub>:8080/ws`)
+## 🔌 Protocol v2 (`wss://<hub>:8443/ws`)
+
+Since #35 LAN clients connect over TLS and must **pair** once and **log in**
+(`auth`) on every connection before anything else works; see
+[[Local-Security]]. The touchscreen uses `ws://127.0.0.1:8080/ws` on the hub
+itself.
 
 JSON text messages. The client sends `{"action": ...}`; the server answers
 **each request, in order**, with `{"type": ...}`. After `subscribe`, the

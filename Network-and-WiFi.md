@@ -63,8 +63,9 @@ WiFi country (below).
   such as a router's `…_5…` network.
 - **Only the hub itself may change the WiFi.** `wifi_scan`, `wifi_connect`,
   `wifi_forget` and `set_wifi_country` are refused for any client not on
-  `127.0.0.1` ("only allowed from the hub's own screen"), until LAN clients
-  authenticate (#35). `get_network_status` is open to all clients.
+  `127.0.0.1` ("only allowed from the hub's own screen"), even for paired
+  clients (#35, see [[Local-Security]]). `get_network_status` works for
+  every logged-in client.
 - **The on-screen keyboard is our own** (`ui/keyboard.slint`): Slint's text
   fields expect a real keyboard or an OS on-screen keyboard, and the hub has
   neither.
@@ -108,7 +109,7 @@ from the hub itself, so tunnel through SSH (the connection then arrives from
 
 ```bash
 ssh -N -L 18080:127.0.0.1:8080 root@stm32mp1.local     # terminal 1, leave open
-python3 tools/hub_ws.py stm32mp1.local net              # status (any client)
+python3 tools/hub_ws.py stm32mp1.local net              # status (paired clients, #35)
 python3 tools/hub_ws.py localhost:18080 wifi-scan
 python3 tools/hub_ws.py localhost:18080 wifi-connect <ssid> '<password>'
 python3 tools/hub_ws.py localhost:18080 wifi-forget
