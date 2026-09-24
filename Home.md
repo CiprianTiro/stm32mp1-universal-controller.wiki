@@ -135,6 +135,7 @@ To maintain a clean tracking environment for development, all project elements a
 * **UI Layer** (Slint on `/dev/fb0`, why it uses a newer Rust than Yocto's, touch/framebuffer bugs found on hardware): [[UI-Layer]]
 * **Debugging `backend-daemon`** (status/logs, `ps` on BusyBox, checking CPU core, memory mapping): [[Debugging-Backend-Daemon]]
 * **DK2 Boot Chain (flashing vs. network boot):** [[Boot-Chain]]
+* **Network and WiFi** (Ethernet/WiFi fallback, WiFi setup on the touchscreen, WiFi country, where the password lives): [[Network-and-WiFi]]
 * **Flashing Procedure (step-by-step, `make build-hw` + `make flash-hw`, troubleshooting):** [[Flashing-Guide]]
 * **Network Boot (TFTP/NFS dev loop, `make netboot`):** [[Network-Boot]]
 * **Live Agile Kanban Board:** [Agile Sprint Kanban Platform](https://github.com/users/CiprianTiro/projects/1)
