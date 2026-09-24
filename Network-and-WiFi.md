@@ -3,8 +3,9 @@
 How the hub gets online: Ethernet, WiFi, the automatic fallback between
 them, and setting up WiFi on the touchscreen. Issue
 [#61](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/61).
-The setup hotspot and BLE setup (for a hub with nobody at its screen) are
-[#36](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/36).
+The setup hotspot and Bluetooth setup (for a hub with no network at all) are
+[#36](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/36),
+further down this page.
 
 ## 🧭 Who does what
 
@@ -126,8 +127,109 @@ routes when both links are up), `journalctl -u backend-daemon | grep -E "network
   `.slint` files (found when the password dots were invisible in a PC render;
   fixed for `•` with a literal placeholder). A name like `Café` would show its
   `é` as a gap. Its fix belongs to the UI sprint (#38/#39).
-- **Hub name conflicts (avahi).** Once, avahi decided `stm32mp1.local` was
-  taken and renamed the hub `stm32mp1-2.local`, which broke everything that
-  uses the name. `systemctl restart avahi-daemon` restores it. It hasn't
-  happened again with both links up, but avahi is known to struggle with one
-  machine on the same network twice. Watch for it.
+
+## 🏷️ The hub's name follows the link (avahi, fixed in #36)
+
+`stm32mp1.local` is announced by avahi. With the cable **and** WiFi on the same
+home network, the hub has two addresses there (`.130` and `.136`). Announcing
+the name on both, avahi hears its own announcement from the other interface
+with the **other** address, takes it for another device using the same name,
+and renames the hub **`stm32mp1-2.local`**. Everything using `stm32mp1.local`
+then fails. It happened now and then since #61, and reproducibly when the WiFi
+reconnected while the cable was in.
+
+The fix: the name is announced on **one interface only, the one carrying
+traffic**. When the uplink changes, `network::watch_uplink` →
+`follow_avahi` writes `/run/hub-avahi/avahi-daemon.conf` (the stock config
+plus `allow-interfaces=<uplink>`) and restarts avahi. That means about a
+second without the name, only when the link changes. An avahi drop-in
+(`hub-avahi-start`) starts avahi with that file when it exists. Verified: the name
+resolves to `.136` with the cable out and to `.130` with it in, with no rename.
+
+## 📶 The setup hotspot (#36)
+
+For a hub with **no network at all** (no cable, no WiFi yet), where the
+touchscreen isn't enough (or isn't there).
+
+| When | Opens |
+|---|---|
+| No cable and **no saved WiFi** (a new hub) | by itself after **~20 s** without network |
+| A WiFi is saved but unreachable (router still booting after a power cut) | by itself after **3 min** continuously without network |
+| Network page → **Setup hotspot** | at once (and **Stop hotspot** closes it; it then stays closed until the next start of the daemon) |
+
+- Name **`UC-Setup-XXXX`** (the last 4 hex digits of the WiFi MAC), WPA2 with a
+  **fresh 12-character password every time** (no look-alike characters).
+  Only the hub's own screen shows it, with a QR code in the standard
+  `WIFI:T:WPA;S:…;P:…;;` form that phone cameras join directly. LAN
+  clients get the status without the password.
+- On the hotspot, **`http://192.168.4.1`** (any address there) shows the setup
+  page: the networks the hub sees, a password field, Connect. It only answers
+  phones **on** the hotspot (`192.168.4.0/24`), escapes every network name, and
+  has no router or DNS behind it (phones mark it "no internet" and keep mobile
+  data for the rest).
+- **One radio, one channel.** The chip can run the hotspot and a WiFi connection
+  at the same time, **on the same channel only**:
+  - chosen network on the hotspot's channel: the hotspot **stays open** during
+    the attempt, and the page shows the result after a few seconds;
+  - on another channel: the hotspot closes for the attempt, and comes back **with the
+    same password** if it failed (the phone may jump to a known network in
+    between; rejoin, and the page shows why);
+  - the automatic check keeps the hotspot on the WiFi's channel at all times.
+- The "Joining…" page asks `/status` every 2 s with a tiny script, and keeps
+  asking while the phone is away (a page reload would stop after the first
+  failed load).
+- Pieces: `hub-hotspot.service` (not enabled; the backend starts it),
+  `hub-hotspot-if` (creates `uap0` next to `wlan0`), `26-hotspot.network`
+  (`192.168.4.1/24`, networkd's own DHCP server), `hostapd` (from meta-oe),
+  and `backend_daemon/src/hotspot.rs`.
+
+**Gotchas found on the DK2:**
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Phone joins, gets an address, page times out | `uap0`'s MAC was set by hand; Linux announced it, the **chip's firmware kept its own**, and unicast frames to the hub were dropped (broadcasts like DHCP still worked) | leave the MAC to the driver |
+| Hotspot "dead", phone keeps rejoining, card flickers | hotspot reopened on the default channel 6 while the WiFi was reconnecting, then the WiFi came back on 3: two channels | reopen on the WiFi's channel (wait for it after a failed attempt), pass the channel explicitly when moving |
+| Phone offers to download `connect.txt` | reloading `/connect` sent a GET, answered with an empty "method not allowed" | every GET shows the page |
+
+## 🔵 Bluetooth setup (#36)
+
+For the phone app (#48): it sends the WiFi details over Bluetooth **and gets
+paired (#35) in the same step**, so it can continue over `wss://` right away.
+
+- The hub is **only visible over Bluetooth while a pairing code is on its
+  screen** (Settings → Paired devices → Pair a new device), plus up to a
+  minute for a setup that started then. Otherwise the radio is off.
+- **Security in the protocol, not Bluetooth's pairing** (LE "Just Works" doesn't
+  stop someone in the middle): **SPAKE2** derives a key from the code on the
+  screen **without sending the code**. A listener learns nothing; a fake app
+  or fake hub gets one guess per attempt, no offline guessing, and every
+  attempt counts against the pairing's 5 tries (counted at the start, since
+  the exchange itself tells whether a guess was right). The details then go
+  **AES-256-GCM** encrypted. Same approach as Matter.
+- The app checks the hub's confirm value **before sending anything secret**:
+  a wrong code stops with "Nothing secret was sent".
+- Protocol (GATT service `7f1c0000-5a3b-4c6e-9d2a-1b3c5d7e9f00`, write RX,
+  read TX; framed `[type][len16][payload]`), full detail in
+  `backend_daemon/src/ble.rs`:
+  1. `0x01` SPAKE2 message A → hub: message B + HMAC confirm
+  2. `0x02` AES-GCM `{ssid, password, client_name}` → hub: AES-GCM `{client_id, token, hub_fingerprint}`
+  3. hub: `0x03` AES-GCM `{"wifi": "joined"}` / `{"wifi": "failed", "error"}`
+- **Test client / reference for the app:** `tools/ble_setup.py` (bleak, spake2,
+  cryptography). It asks for the code, WiFi and password, then finds the hub and
+  saves the LAN key in `~/.config/universal-controller/hubs.json`, so
+  `hub_ws.py` works right after. Python's `spake2` and the Rust crate were
+  checked to derive identical keys.
+- Build notes: `bluer` (BlueZ over D-Bus) with `dbus` feature `vendored` (builds
+  the small libdbus client from source, so nothing to install on the PC or in
+  Yocto). **`uuid` is pinned to 1.10**: 1.20 pulls `getrandom` 0.3 → `wit-bindgen`,
+  which uses Rust edition 2024 and which Yocto's Cargo 1.75 **can't even read**,
+  although it's never compiled for the board. After such a change, run
+  `bitbake -c clean backend-daemon`, since old crates stay in the vendor folder.
+- Bug found: the first version switched Bluetooth off the moment the app was
+  paired, while it was still reading the answer ("Unlikely Error"). Now
+  Bluetooth stays on for the setup (60 s, +15 s after the WiFi result).
+
+**Verified on the DK2 (2026-09-24/25):** hotspot opened by hand and
+automatically (20 s on a new hub), wrong and right password from a phone,
+Bluetooth setup from the PC (paired + joined WiFi), wrong code stopped before
+sending anything.

@@ -33,6 +33,9 @@ client:     keeps token + fingerprint; from now on {"action":"auth","token":"...
   It contains `uchub://pair?host=<ip>&port=8443&code=<code>&fp=<sha256 of the hub
   certificate>`. The 6 digits under it are the fallback, for typing (e.g.
   `hub_ws.py`).
+- **Over Bluetooth** (#36): the phone app can do the same pairing over Bluetooth
+  while the code is shown, together with the WiFi setup; the code is proven
+  with SPAKE2 instead of being sent. See [[Network-and-WiFi]], "Bluetooth setup".
 - **Pair once.** The client keeps its key. Pairing again is only needed after
   the device was removed on the hub, the app was reinstalled / a new phone,
   or the hub's `/usr/local` was wiped (a normal reflash keeps it, #56).
