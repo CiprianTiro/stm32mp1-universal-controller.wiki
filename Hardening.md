@@ -286,7 +286,7 @@ log **before** rebooting.
 ### Not done in #37 (follow-ups)
 
 * `avahi-daemon` (9.6) and `wpa_supplicant@wlan0` (9.6) run with their upstream
-  units, unsandboxed; `bluetooth` is 6.0. Candidates for drop-in hardening.
+  units, unsandboxed; `bluetooth` is 6.0. Candidates for drop-in hardening: #67.
 * SSH host keys are regenerated on every flash (they live on the rootfs), so
   the PC warns about a changed key each time (`ssh-keygen -R stm32mp1.local`).
-  Keeping them on `/usr/local` would fix that.
+  Keeping them on `/usr/local` would fix that: #68.
