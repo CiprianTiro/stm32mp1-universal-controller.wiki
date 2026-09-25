@@ -137,7 +137,7 @@ To maintain a clean tracking environment for development, all project elements a
 * **DK2 Boot Chain (flashing vs. network boot):** [[Boot-Chain]]
 * **Device Model and Protocol v2** (capabilities, validation, the WebSocket API the app uses, AWS shadow format, migration): [[Device-Model]]
 * **Local Security** (pairing with code/QR, per-client keys, `wss://`, certificate pinning, Remove): [[Local-Security]]
-* **Device Templates** (DRAFT for #40: template format, setup step types, adapters, the backend-driven wizard, secrets): [[Device-Templates]]
+* **Device Templates** (#40: template format, setup step types, adapters, the backend-driven wizard, secrets): [[Device-Templates]]
 * **Device Catalog** (what WiFi/LAN devices the hub can talk to, the six setup patterns, local vs cloud, test devices, adapter priority): [[Device-Catalog]]
 * **Design System** (design tokens in `tokens.json`, light/dark/auto + accent + density presets, the hub's time zone, what the Flutter app must match): [[Design-System]]
 * **Hardening** (services as their own users, systemd sandboxing and scores, nftables firewall, production image without SSH, `make audit`, the re-test checklist): [[Hardening]]

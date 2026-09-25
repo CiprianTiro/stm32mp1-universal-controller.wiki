@@ -1,16 +1,30 @@
 # Device Templates: adding any kind of device
 
-> **DRAFT — design proposal for
-> [#40](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/40),
-> under review. Nothing here is implemented yet.** Once agreed, this page
-> becomes the "how to write a template" guide the DoD asks for. Open
-> questions are collected at the end.
+> **Design for
+> [#40](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/40)
+> — decided 2026-09-25, being implemented.** Parts marked *(later)* are in
+> the format already but built in follow-up issues. This page becomes the
+> "how to write a template" guide the DoD asks for.
 
 How the hub learns a new kind of device without new screens: a **template**
 (data) describes the device type and its setup; an **adapter** (code)
 speaks its protocol; the **wizard** turns the template into setup screens,
 on the touchscreen and in the phone app alike. Built against the setup
 patterns P1–P6 of [[Device-Catalog]].
+
+## 🔎 How the established hubs do it (and what we took)
+
+| System | Device support | What we took |
+|---|---|---|
+| **Home Assistant** | Python per brand + `manifest.json`; server-side "config flows" drawn by the web UI | **backend-driven setup steps**; **discovery matchers declared as data**, one central discovery service; **passive DHCP** discovery (#73); **IP auto-update** on rediscovery; **re-auth** and **reconfigure** flows; tests against simulated devices |
+| **Homey** | JS apps + JSON "driver compose" with **standard pair views** | setup steps as data built from standard step types |
+| **openHAB** | Java bindings, XML thing types | the **"Found on your network" inbox** |
+| **SmartThings Edge** | sandboxed Lua drivers on the hub | *not taken (yet)*: a sandbox is overkill while all adapters are ours; per-device tasks already isolate failures |
+| **Matter** | standard device types + commissioning | *later, its own issue* |
+
+Not taken either: running Home Assistant itself on the hub — Python,
+hundreds of MB, one process for all integrations: wrong for this SoC and for
+#37's least-privilege design.
 
 ## 🧱 Three pieces
 
@@ -119,6 +133,15 @@ what was found (`{address}`, `{port}`, `{name}`, `{txt.<key>}`,
 | `device_announce` | devices that **connect to the hub** themselves (MQTT, webhook) and show up as "new device waiting" | Tasmota, ESPHome over MQTT |
 | `cloud_list` | the devices in a vendor account (after `vendor_login`) | Roborock, EZVIZ |
 
+**Background discovery and the inbox:** the discovery service runs every
+template's matchers **all the time, gently** (a pass every few minutes, and
+on demand), and keeps a list of what it found. A device matching a template
+and not added yet appears in **"Found on your network"** on the Devices
+page: adding it is a tap — the template is known, the inputs pre-filled.
+A device already added that shows up at a **new address** (same identity)
+simply gets its address updated. Browsing categories stays as the way in
+for anything not found.
+
 The wizard's `discover` step runs every entry for a few seconds and shows
 one pick-list, **devices already added marked as such**, plus "Not listed?
 Enter it by hand" (the advanced variant). When nothing is found, it says
@@ -175,6 +198,12 @@ stack trace. Built-in sentences, overridable per template:
 ```jsonc
 "errors": { "not_confirmed": "Accept the \"Universal Controller\" prompt on the TV with its remote, then try again." }
 ```
+
+## 🔧 Reconfigure
+
+Changing a device's settings without deleting it (a new address typed by
+hand, a changed password): **"Reconfigure"** runs the template's `form`
+fields again, pre-filled, then the `test` step. Same device, same id.
 
 ## 🔁 Re-pairing
 
@@ -328,36 +357,34 @@ service sends from **fixed source ports**, and `hub-firewall.nft` allows
 replies from the LAN to exactly those ports. mDNS already works (5353 is
 open).
 
-## ❓ Open questions for review
+## ✅ Decisions (2026-09-25)
 
-1. **Reference devices for the DoD:** M4 LED + WLED + LG TV (instead of
-   the M4 relay and ESP32 IR, which depend on #40 themselves). The `m4-relay`
-   template is written as a sketch for #41; the IR blaster's pairing is
-   designed in #42.
+1. **Reference devices:** M4 LED + WLED + LG TV (the DoD's M4 relay and
+   ESP32 IR depend on #40 themselves; their templates are proven in #41/#42).
 2. **Secrets:** a separate `hubd`-only file now, OP-TEE in #50.
-3. **`media` capability** shape: `volume`, `muted`, `input` for now (apps,
-   channels, playback later)?
-4. **Wizard runs in the backend** (shared by screen and phone) rather than
-   each UI stepping through the template itself.
-5. **Templates only from the image** for now (no uploading from the app);
-   a user template folder can come later.
-6. **SmartConfig**: support it at all, given it exposes the WiFi password
-   to anyone nearby? (Proposed: yes, but only as the last option, with a
-   warning — some cheap devices offer nothing else.)
+3. **`media` capability:** `volume`, `muted`, `input` (+ power as `switch`);
+   apps, channels, playback later.
+4. **The wizard runs in the backend**, drawn by any client.
+5. **Templates only from the image** for now.
+6. **SmartConfig:** supported as the last option, with a warning (#71).
 
 ## 🗺️ Implementation plan (after review)
 
 1. Template format (all fields above, including the ones built later) +
    loader + checks (`templates.rs`), the three templates, unit tests.
 2. Adapter interface; move the M4 LED onto it (no behaviour change).
-3. Wizard sessions + protocol; secrets store.
-4. Discovery service (mDNS, SSDP) + firewall rules; stable identity and
-   re-finding devices at a new address.
+3. Secrets store (+ redaction in logs).
+3b. Wizard sessions + protocol: steps, validation, plain-language errors,
+   re-pairing, reconfigure.
+4. Discovery service (mDNS, SSDP) driven by the templates' matchers,
+   running in the background; the inbox; IP auto-update by identity;
+   firewall rules for discovery replies.
 5. Adapter toolkit (HTTP, WebSocket, WoL, TLS trust-on-first-use); WLED
-   adapter, end to end on the touchscreen.
-6. LG webOS adapter + `media` capability (screen: volume, mute, input),
-   Wake-on-LAN, re-pairing.
-7. Wizard screens (generic step components), the "+ Add device" flow.
+   adapter + a simulated WLED for tests; end to end on the touchscreen.
+6. LG webOS adapter + a simulated TV; `media` capability (screen: volume,
+   mute, input), Wake-on-LAN, re-pairing.
+7. Touchscreen: the "Found on your network" inbox, "+ Add device",
+   generic step screens, TV controls.
 8. Board test with the real WLED and TV, wiki, DoD.
 
 **Built later, on this format:** WiFi onboarding [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71)
