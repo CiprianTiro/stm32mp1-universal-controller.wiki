@@ -137,6 +137,7 @@ To maintain a clean tracking environment for development, all project elements a
 * **DK2 Boot Chain (flashing vs. network boot):** [[Boot-Chain]]
 * **Device Model and Protocol v2** (capabilities, validation, the WebSocket API the app uses, AWS shadow format, migration): [[Device-Model]]
 * **Local Security** (pairing with code/QR, per-client keys, `wss://`, certificate pinning, Remove): [[Local-Security]]
+* **Hardening** (services as their own users, systemd sandboxing and scores, nftables firewall, production image without SSH, `make audit`, the re-test checklist): [[Hardening]]
 * **Network and WiFi** (Ethernet/WiFi fallback, WiFi setup on the touchscreen, WiFi country, where the password lives): [[Network-and-WiFi]]
 * **Flashing Procedure (step-by-step, `make build-hw` + `make flash-hw`, troubleshooting):** [[Flashing-Guide]]
 * **Network Boot (TFTP/NFS dev loop, `make netboot`):** [[Network-Boot]]
