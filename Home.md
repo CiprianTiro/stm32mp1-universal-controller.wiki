@@ -132,7 +132,7 @@ To maintain a clean tracking environment for development, all project elements a
 * **M4 Firmware** (Zephyr RTOS, `make flash-m4`, boot-time start, RPMsg LED protocol, threading model, debugging): [[M4-Firmware]]
 * **Security Plan** (defense in depth, CRC vs. signatures, what's done and which issue delivers the rest): [[Security-Plan]]
 * **Cloud Sync: MQTT** (mTLS per-device certificates, AWS Device Shadow shape, dev Mosquitto broker, provisioning, outage behaviour, the "deaf after outage" bug): [[Cloud-MQTT]]
-* **UI Layer** (Slint on `/dev/fb0`, why it uses a newer Rust than Yocto's, touch/framebuffer bugs found on hardware): [[UI-Layer]]
+* **UI Layer** (Slint on DRM/KMS, HDMI monitor takes over at 720p, layouts per screen size, mouse/keyboard, `make deploy-ui`, why it uses a newer Rust than Yocto's, bugs found on hardware): [[UI-Layer]]
 * **Debugging `backend-daemon`** (status/logs, `ps` on BusyBox, checking CPU core, memory mapping): [[Debugging-Backend-Daemon]]
 * **DK2 Boot Chain (flashing vs. network boot):** [[Boot-Chain]]
 * **Device Model and Protocol v2** (capabilities, validation, the WebSocket API the app uses, AWS shadow format, migration): [[Device-Model]]

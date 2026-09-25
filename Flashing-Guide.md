@@ -40,6 +40,13 @@ date, M4 included.
 > builds the firmware, copies it over SSH and restarts the M4 in seconds.
 > See [[M4-Firmware]].
 
+> **Only changed the UI or the backend?** The same idea, in a few minutes:
+> ```bash
+> make deploy-ui        # or: make deploy-backend
+> ```
+> rebuilds just that app, copies it (binary + systemd unit) over SSH and
+> restarts it. New libraries still need a full flash. See [[UI-Layer]].
+
 > **Start with the board running normally** (SW1 still in `1/1`, on the
 > network). `flash-hw` first backs up `/usr/local` from it; only switch SW1 to
 > recovery mode when the script asks. Otherwise the backup is skipped

@@ -39,7 +39,7 @@ Before #37 everything ran as **root**. Now:
 | Program | User | Extra groups | Why those groups |
 |---|---|---|---|
 | `backend-daemon` | `hubd` | `rpmsg` | `/dev/rpmsg0` (the M4 / LEDs) belongs to group `rpmsg` |
-| `ui-layer` | `hubui` | `video`, `input` | `/dev/fb0` (screen) is `video`, `/dev/input/event*` (touch) is `input` |
+| `ui-layer` | `hubui` | `video`, `input` | `/dev/dri/card0` (display, since #38; `/dev/fb0` before) is `video`, `/dev/input/event*` (touch, mouse, keyboard) is `input` |
 | `hub-helper` | root | – | the 4 things that need root (below) |
 
 No udev rules were needed: ST's rules already give the device nodes those
@@ -101,9 +101,9 @@ Every setting in the units has a comment explaining it. Summary:
 | `PrivateTmp` | ✅ | *see below* | own /tmp |
 | `ProtectKernel*`, `ProtectControlGroups`, `ProtectHostname` | ✅ | ✅ | kernel/system settings untouchable |
 | `ProtectClock` | *see below* | ✅ | |
-| `DevicePolicy=closed` + `DeviceAllow` | *see below* | `char-fb`, `char-input` | only the screen and input devices |
+| `DevicePolicy=closed` + `DeviceAllow` | *see below* | `char-drm`, `char-input` (#38; `char-fb` before) | only the display and input devices |
 | `IPAddressDeny=any` + `IPAddressAllow=localhost` | – | ✅ | the UI can't reach the network at all |
-| `RestrictAddressFamilies` | UNIX, INET, INET6, NETLINK | UNIX, INET, INET6 | socket kinds |
+| `RestrictAddressFamilies` | UNIX, INET, INET6, NETLINK | UNIX, INET, INET6, NETLINK (#38: libinput hears about plugged-in input devices from udev) | socket kinds |
 | `SystemCallFilter` | `@system-service` minus `@privileged @resources` | same | allowed system calls |
 | `MemoryDenyWriteExecute`, `LockPersonality`, `RestrictNamespaces`, `RestrictRealtime` | ✅ | ✅ | no injected code, no containers |
 
