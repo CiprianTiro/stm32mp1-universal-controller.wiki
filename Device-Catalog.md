@@ -30,6 +30,47 @@ express them — not the brands.
 only way to control something important. **P6 (Matter)** is strategic —
 one adapter, hundreds of brands — and big enough for its own issue.
 
+## 🔌 Connecting over WiFi: the seven questions
+
+The patterns above answer only *how a device is authenticated at setup*.
+Reaching **every** WiFi device means answering seven questions — the
+template format ([[Device-Templates]]) has a field or step for each answer.
+
+| # | Question | Possible answers |
+|---|---|---|
+| 1 | **How does it get onto the WiFi?** | already on it (vendor app) · **hotspot provisioning** (the device opens its own hotspot, the hub joins and hands over the WiFi details: Shelly, WLED/ESPHome first boot, Tuya AP mode, Tapo) · **BLE provisioning** (Espressif standard, newer Tapo/Govee) · **SmartConfig / EZ mode** (the WiFi password broadcast in packet sizes — decodable by anyone nearby) · WPS button · set on the device's own menu (TVs) |
+| 2 | **How is it found?** | mDNS · SSDP · vendor UDP broadcast · WS-Discovery · **network scan + manufacturer from the MAC** (for devices announcing nothing) · **port probe** (known ports: Tuya 6668, Kasa 9999) · the vendor account's device list · **it announces itself to the hub** · manual IP (always the fallback) |
+| 3 | **Who starts the connection?** | hub asks, device answers (HTTP) · hub keeps a connection open (WebSocket, TCP, event stream) · **device connects to the hub** (MQTT to a broker on the hub, webhooks, OCPP) · **device broadcasts its state** (LIFX, Shelly CoIoT) · through the vendor's cloud |
+| 4 | **Which protocol?** | HTTP(S)/REST/JSON-RPC/SOAP · WebSocket · raw TCP/UDP · CoAP · MQTT · RTSP/RTP · ONVIF · SIP (doorbells) · Telnet · Modbus TCP · Cast · HomeKit HAP · UPnP/DLNA · SNMP · Wake-on-LAN — adapter internals, served by a shared toolkit |
+| 5 | **How does it authenticate?** | none · password / HTTP basic/digest · token typed by the user · confirm on the device / PIN on its screen / button press · key from the vendor cloud · **self-signed TLS** (trust on first use, then pin) · **expiring or revoked access** (re-pair) · vendor login with one-time code · cloud OAuth · captcha (**can't be automated**) |
+| 6 | **Is it always awake?** | mains-powered, always there · **battery devices that sleep** (wake, report, sleep: sensors, doorbells — must report to the hub, never "offline" just for sleeping) · **gone when switched off** (TVs, receivers: Wake-on-LAN, IR as fallback) |
+| 7 | **What's the network in between?** | same subnet (normal) · **IP address changes** (DHCP: a stable identity is needed) · another subnet/VLAN ("IoT network": no discovery, manual IP) · guest WiFi with client isolation (unreachable) · 2.4 GHz-only devices (matters when provisioning) · the **hub's own WiFi** as a separate device network |
+
+### How each answer gets covered
+
+| # | What | How | When | Test device |
+|---|---|---|---|---|
+| 1 | Hotspot provisioning | step `provision_softap` (the hub leaves the home WiFi for ~30 s) | [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71) | WLED/ESPHome first boot |
+| 1 | BLE provisioning | step `provision_ble` (Espressif protocol; vendor ones with their adapters) | [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71) | ESP32 + ESP-IDF example |
+| 1 | SmartConfig | step `smartconfig`, only when nothing else exists, with a warning | [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71) | ESP32 + example |
+| 1 | WPS, device menu | `info` step | #40 | – |
+| 2 | mDNS, SSDP | discovery service | **#40** | WLED, LG TV |
+| 2 | UDP broadcast, WS-Discovery | same service | with their first adapter | Tapo camera |
+| 2 | Network scan, MAC manufacturer, port probe | `network_scan`, `port_probe` | [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) | the LAN |
+| 2, 3 | Device announces itself / connects to the hub | hub services: MQTT broker, webhook receiver (+ firewall) | [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72) | WLED over MQTT, Tasmota/ESPHome |
+| 3 | Hub → device | per-device adapter task | **#40** | WLED, LG TV |
+| 3 | Device broadcasts | multicast listeners | with its first device | – |
+| 3, 5 | Vendor cloud, 2FA, OAuth | `vendor_login` (+ OAuth device-code login) | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) | EZVIZ, Roborock, Tapo camera |
+| 4 | Protocols | adapter toolkit (HTTP, WebSocket, WoL first) | grows; **#40** starts it | – |
+| 5 | Self-signed TLS | `tls: "tofu"`, fingerprint stored with the device | **#40** (newer LG TVs) | LG TV |
+| 5 | Revoked / expired access | `online: "unauthorized"` + `reauth` steps | **#40** | LG TV |
+| 6 | Sleeping battery devices | `power: "battery"`, `report_interval_s` → "last seen" | [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72) | ESP32 in deep sleep |
+| 6 | Gone when off | `wake: "wol"`; IR (#42) as fallback | **#40** | LG TV |
+| 7 | IP changes | stable `identity` (MAC/serial/UUID), found again at the new address | **#40** | WLED, LG TV |
+| 7 | VLAN, guest WiFi | manual IP + a plain-language hint when nothing is found | **#40** | – |
+| 7 | 2.4 GHz only | hint while provisioning | [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71) | – |
+| 7 | Hub's own device WiFi (`uap0`) | optional, not scheduled | – | – |
+
 ## 📚 By category
 
 ### Lighting
