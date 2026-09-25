@@ -84,6 +84,8 @@ a message a person can act on.
 | `{"action":"remove_device","id":"lamp-1"}` | `{"type":"ack"}` |
 | `{"action":"command","id":"lamp-1","capability":"dimmer","value":{"level":30}}` | `{"type":"device","device":{...}}` (the device afterwards) |
 | `{"action":"subscribe"}` | `{"type":"ack"}`, then events |
+| `{"action":"get_settings"}` | `{"type":"settings","mode":"dark","accent":"sky","density":"comfortable","time_zone":"UTC"}` (#39) |
+| `{"action":"set_settings","mode":"light","time_zone":"Europe/Bucharest"}` (any of the four, only those change) | `{"type":"settings",...}` (all four, afterwards) |
 
 **Events** (after `subscribe`):
 
@@ -92,6 +94,7 @@ a message a person can act on.
 | `{"type":"device_changed","device":{...}}` | added, or anything about it changed |
 | `{"type":"device_removed","id":"lamp-1"}` | removed (locally or by deleting its AWS shadow) |
 | `{"type":"events_lost"}` | the client fell > 64 events behind: call `list_devices` again |
+| `{"type":"settings_changed","mode":...,"accent":...,"density":...,"time_zone":...}` | the hub's settings changed, from any client (#39) |
 
 A command that changes nothing (a lamp that's already on, set to on) is
 answered but produces **no event** and no flash write. **Recommended client
@@ -113,7 +116,8 @@ the device`, `ld7 is built into the hub and can't be removed`, `no answer
 from the M4`.
 
 The network actions (`get_network_status`, `wifi_*`, `set_wifi_country`)
-are on [[Network-and-WiFi]]. v1's `get_all_devices`, `update_device`,
+are on [[Network-and-WiFi]]; the settings (design preset, time zone) on
+[[Design-System]]. v1's `get_all_devices`, `update_device`,
 `set_led` and `get_led_state` no longer exist.
 
 **From the command line:** `tools/hub_ws.py` (`list`, `add`, `set`,
