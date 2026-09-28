@@ -38,7 +38,7 @@ one adapter, hundreds of brands — and big enough for its own issue.
 | **P2** | ✅ (`secret` inputs, `form` step) | none yet: first with the camera (#43) |
 | **P3** | ✅ (`confirm_on_device`, `code_from_device`, pair again, TLS pinning, Wake-on-LAN) | **LG webOS TV** (verified, OLED48A1) |
 | **P4, P5** | format only (`vendor_login`) | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) |
-| **P6** | – | its own issue |
+| **P6** | – | [#79](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/79): Matter controller, WiFi then Thread |
 
 ## 🔌 Connecting over WiFi: the seven questions
 
@@ -182,7 +182,7 @@ in #41.
 | P5 | EZVIZ T30B plug | vendor-login step, cloud adapter (later) |
 | – | M4 LED (built in) | #40 reference (built-in hardware): ✅ on the adapter interface |
 | – | ESP32-CAM boards | camera work (#43) |
-| P6 | *(Tapo P110M, when Matter comes)* | Matter issue |
+| P6 | *(to order: Tapo P110M; for Thread a USB Thread radio + a Thread device)* | Matter, #79 |
 
 ## 📈 Adapter priority
 
