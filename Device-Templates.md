@@ -1,30 +1,32 @@
 # Device Templates: adding any kind of device
 
-> **Design for
-> [#40](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/40)
-> — decided 2026-09-25, being implemented.** Parts marked *(later)* are in
-> the format already but built in follow-up issues. This page becomes the
-> "how to write a template" guide the DoD asks for.
+> **Implemented in
+> [#40](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/40)**
+> (2026-09-28), verified on the DK2 with a real WLED (ESP32) and a real LG
+> TV (OLED48A1, webOS 6). Parts marked *(later)* are in the format already
+> but built in the follow-up issues named there.
+>
+> **Writing a template?** See the section **✍️ How to write a template** near the end.
 
 How the hub learns a new kind of device without new screens: a **template**
 (data) describes the device type and its setup; an **adapter** (code)
-speaks its protocol; the **wizard** turns the template into setup screens,
-on the touchscreen and in the phone app alike. Built against the setup
-patterns P1–P6 of [[Device-Catalog]].
+speaks its protocol; the **wizard**, run by the hub, turns the template into
+setup steps that the touchscreen and the phone app simply draw. Built
+against the setup patterns P1–P6 of [[Device-Catalog]].
 
 ## 🔎 How the established hubs do it (and what we took)
 
 | System | Device support | What we took |
 |---|---|---|
-| **Home Assistant** | Python per brand + `manifest.json`; server-side "config flows" drawn by the web UI | **backend-driven setup steps**; **discovery matchers declared as data**, one central discovery service; **passive DHCP** discovery (#73); **IP auto-update** on rediscovery; **re-auth** and **reconfigure** flows; tests against simulated devices |
+| **Home Assistant** | Python per brand + `manifest.json`; server-side "config flows" drawn by the web UI | **backend-driven setup steps**; **discovery matchers declared as data**, one central discovery service; **IP auto-update** on rediscovery; **re-auth** and **reconfigure** flows; tests against simulated devices; its LG webOS message formats (aiowebostv) |
 | **Homey** | JS apps + JSON "driver compose" with **standard pair views** | setup steps as data built from standard step types |
 | **openHAB** | Java bindings, XML thing types | the **"Found on your network" inbox** |
 | **SmartThings Edge** | sandboxed Lua drivers on the hub | *not taken (yet)*: a sandbox is overkill while all adapters are ours; per-device tasks already isolate failures |
 | **Matter** | standard device types + commissioning | *later, its own issue* |
 
-Not taken either: running Home Assistant itself on the hub — Python,
-hundreds of MB, one process for all integrations: wrong for this SoC and for
-#37's least-privilege design.
+Not taken either: running Home Assistant itself on the hub. Python,
+hundreds of MB, one process for all integrations: wrong for this SoC and
+for #37's least-privilege design.
 
 ## 🧱 Three pieces
 
@@ -33,126 +35,157 @@ hundreds of MB, one process for all integrations: wrong for this SoC and for
   ─────────────────────            ────────────────────             ─────────────────
   "WLED light"                     "wled": speaks WLED's            "Kitchen strip"
   capabilities: switch,            HTTP/WebSocket API               id kitchen-strip
-    dimmer, color          ──────▶ setup actions (test,     ──────▶ template: wled
-  discovery: mdns _wled._tcp       pair, login...)                  config: {host: 192.168.1.50}
-  setup steps: discover → test     runtime: state, commands,        secrets: (none)
-                                   health                           capabilities + online
+    dimmer, color          ──────▶ setup: probe, actions    ──────▶ template: wled
+  discovery: mdns _wled._tcp       runtime: one task per            config: {host, mac}
+  setup steps: discover → test     device (state, commands,         secrets: (none)
+                                   online/offline)                  capabilities + online
 ```
 
 | | What it is | Who writes it | Cost of a new one |
 |---|---|---|---|
 | **Template** | one JSON file per device *type* | anyone, no Rust | a file |
-| **Adapter** | one Rust module per *protocol family* | developers | code + tests |
+| **Adapter** | one Rust module per *protocol family* | developers | code + a simulator + tests |
 | **Device** | one entry in the registry per *real device* | the wizard | – |
 
-A new Shelly model = a new template for the existing adapter. A new brand
+Another WLED controller or LG TV = nothing new at all. A new model of a
+supported protocol with other capabilities = a new template. A new brand
 with its own protocol = an adapter + a template.
+
+**Adapters in this build:** `m4-led` (the board's LED, built in), `wled`,
+`lg-webos`. A template naming an adapter the hub doesn't have is skipped at
+start, with the reason in the log.
 
 ## 📄 Template format (version 1)
 
-Shipped in the image at `/usr/share/universal-controller/templates/*.json`
-(read-only; one file per template, loaded and checked at start — a broken
-template is logged and skipped, never fatal).
+In the repo: `linux_a7/backend_daemon/templates/*.json`. On the hub:
+`/usr/share/universal-controller/templates/` (read-only, from the image).
+Each file is loaded and **checked at start** (`templates.rs`): a broken
+template is logged and skipped, never fatal, and the others still load.
+The journal says `templates: N loaded` and why any were skipped.
 
 ```jsonc
 {
+  "$comment": "free text, the only extra field allowed",
   "format": 1,                        // the template FORMAT version (this page)
-  "id": "wled",                       // unique, [a-z0-9-]
-  "version": 1,                       // this template's own version
+  "id": "wled",                       // unique, 1-40 of [a-z0-9-]; stored in every device it creates
+  "version": 1,                       // this template's own version, from 1
   "name": "WLED light",               // shown in the wizard
   "category": "lighting",             // see Categories
-  "description": "LED strips and lamps running WLED (ESP8266/ESP32).",
+  "description": "LED strips and lamps running WLED (ESP8266 / ESP32).",
   "adapter": "wled",                  // which adapter (code) runs it
-  "adapter_config": {},               // fixed settings for the adapter, e.g. {"protocol": "miio"}
+  "adapter_config": {},               // fixed settings copied into every device's config, e.g. {"protocol": "miio"}
   "capabilities": ["switch", "dimmer", "color"],
+  "builtin": false,                   // part of the hub itself (the board LED): no setup, can't be added/removed
   "inputs": [ /* the values setup collects, see Inputs */ ],
   "discovery": [ /* how to find it on the LAN, see Discovery */ ],
   "setup": [ /* one or more variants of steps, see Setup */ ],
-  "errors": { /* plain-language messages per error kind, optional */ },
+  "errors": { /* own sentences per error kind, optional */ },
   "defaults": { "name": "LED strip", "room": "" },
 
   // How it behaves on the network (the seven questions of Device-Catalog):
-  "identity": "{txt.mac}",            // what stays the same when the IP changes (MAC, serial, UUID)
-  "connection": "hub",                // who connects: "hub" | "device_mqtt" | "device_webhook" | "multicast" | "cloud"
+  "identity": "{mac}",                // what stays the same when the IP changes, filled from collected values
+  "connection": "hub",                // "hub" | "device_mqtt" | "device_webhook" | "multicast" | "cloud"
   "power": "mains",                   // "mains" | "battery" (+ "report_interval_s": 300)
-  "tls": "none",                      // "none" | "ca" (normal certificates) | "tofu" (self-signed: trust once, then pin)
+  "tls": "none",                      // "none" | "ca" | "tofu" (self-signed: trust once, then pin)
   "wake": "none",                     // "none" | "wol" (Wake-on-LAN, for devices gone when off)
-  "reauth": []                        // step ids to repeat when access is revoked/expired (see Re-pairing)
+  "reauth": []                        // adapter actions to repeat when access is revoked (see Pair again)
 }
 ```
 
+Every field name is checked: a typo (`"discovry"`) is refused with a
+message, not silently ignored.
+
 | Field | Why it exists |
 |---|---|
-| `identity` | **IP addresses change** (DHCP). The device is recognised by this value (filled from discovery or an adapter action) and found again at its new address — by mDNS name, or by a network scan for its MAC. |
-| `connection` | Most devices are reached by the hub; some **connect to the hub** (MQTT, webhooks — needs the hub device services), **broadcast** their state, or live **in a vendor cloud**. |
-| `power` | **Battery devices sleep**: they report every `report_interval_s` and are shown as "last seen 3 min ago", never as offline just for sleeping. |
-| `tls` | Devices with a **self-signed certificate** (newer LG TVs, Hue, Android TV): `tofu` stores the certificate's fingerprint at setup, and a later different certificate is refused (as the phone app pins the hub's). |
-| `wake` | **Gone when switched off** (a TV has no network API when off): `wol` sends a Wake-on-LAN packet to the stored MAC for "switch on". IR (#42) is the fallback. |
-| `reauth` | **Access revoked or expired** (the TV's key deleted on the TV, a vendor token expired): the device shows as `unauthorized` with a "Pair again" button that runs only these steps. |
+| `identity` | **IP addresses change** (DHCP). The device is recognised by this value, and discovery updates its address when it shows up elsewhere. It also stops the same device being added twice. Placeholders are filled from the values setup collected (inputs, discovery `fill`, what the test step learned). Empty = no identity: the device is only known by its address. |
+| `connection` | Most devices are reached by the hub. Some **connect to the hub** (MQTT, webhooks: *later*, #72), **broadcast** their state, or live **in a vendor cloud** (*later*, #74). |
+| `power` | **Battery devices sleep**: shown as "last seen 3 min ago", never as offline just for sleeping (*later*, #72). |
+| `tls` | A **self-signed certificate** (newer LG TVs, Hue, Android TV): `tofu` = the adapter keeps the certificate's fingerprint from setup and refuses a different one later. The LG adapter implements it. |
+| `wake` | **Gone when switched off** (a TV's network sleeps in standby): `wol` = the adapter wakes it with a Wake-on-LAN packet to its MAC. |
+| `reauth` | **Access revoked** (the hub removed from the TV's list, a factory reset): the device shows "Needs pairing again", and **Pair again** runs only the steps with these actions. |
 
-**Categories** (the wizard's first menu): `lighting`, `plugs`, `media`,
+**Categories** (the Add page groups by them): `lighting`, `plugs`, `media`,
 `climate`, `covers`, `cameras`, `vacuums`, `sensors`, `locks`, `energy`,
 `other`.
 
+**Capabilities** a template may list: those of [[Device-Model]] (`switch`,
+`dimmer`, `color`, `sensor`, `media`). New ones come with their device
+categories.
+
 ### Inputs
 
-Everything setup collects, declared once, used by steps by `id`. Each value
-ends up in the device's **config** (plain) or its **secrets** (never shown
-again, never logged — see Secrets).
+Everything setup collects, declared once and used by steps by `id`. Each
+value ends up in the device's **config** (plain) or its **secrets** (type
+`secret`: never shown again, never logged; see Secrets).
 
 | Field | Meaning |
 |---|---|
-| `id` | name the adapter sees, e.g. `host` |
+| `id` | the name the adapter sees, e.g. `host`; 1-40 of `[a-z0-9_]` |
 | `type` | `text`, `number`, `secret`, `choice`, `toggle` |
 | `label`, `hint` | what the form shows |
 | `required` | default `true` |
 | `validate` | rules, below |
-| `choices` | for `choice`: `[{"value": "miio", "label": "Xiaomi app"}, ...]` |
+| `choices` | for `choice` only: `[{"value": "miio", "label": "Xiaomi app"}, ...]` |
 | `default` | pre-filled value |
 
-**Validation rules** (checked in the backend, so the phone app gets the
-same checks): `pattern` — one of `host` (IP or hostname), `ipv4`, `email`,
-`digits`, `hex`, or a regular expression; `min_length` / `max_length`;
-`min` / `max` (numbers). A failed rule shows the input's `hint` next to the
-field.
+**Validation**, done by the hub (so the touchscreen and the phone app get
+exactly the same checks), with a sentence naming the field:
+
+| Rule | Meaning |
+|---|---|
+| `"pattern": "host"` | an IPv4 address or a host name, optionally `:port` (`192.168.1.50`, `wled.local`). `192.168.1.300` is refused, not taken for a name. |
+| `"pattern": "ipv4"` | an IPv4 address |
+| `"pattern": "email"` | an e-mail address |
+| `"pattern": "digits"` / `"hex"` | only 0-9 / 0-9 A-F |
+| `"pattern": "mac"` | a MAC in any usual form; **stored normalised** as `aa:bb:cc:dd:ee:ff` |
+| `min_length`, `max_length` | characters (at most 256 anyway) |
+| `min`, `max` | for `number` |
+
+Named patterns instead of regular expressions: every template gets the same
+tested rule for "an address", and the hub needs no regex engine.
 
 ### Discovery
 
-How to pre-fill a device found on the LAN. Each entry fills inputs from
-what was found (`{address}`, `{port}`, `{name}`, `{txt.<key>}`,
-`{header.<name>}`).
+How to find devices of this type on the LAN and pre-fill their inputs. Each
+entry's `fill` maps an input (or an extra value like `mac`, `uuid`) to what
+was found: `{address}`, `{port}`, `{name}`, `{uuid}`, `{txt.<key>}` (mDNS
+TXT records), `{header.<Name>}` (SSDP headers, case-insensitive).
 
-| `method` | Finds | Example |
+| `method` | Finds | Status |
 |---|---|---|
-| `mdns` | devices announcing a service | `{"method": "mdns", "service": "_wled._tcp", "fill": {"host": "{address}", "name": "{name}"}}` |
-| `ssdp` | UPnP devices | `{"method": "ssdp", "search": "urn:lge-com:service:webos-second-screen:1", "fill": {"host": "{address}"}}` |
-| `udp_broadcast` | devices answering a probe | WiZ, Tapo, Tuya |
-| `ws_discovery` | ONVIF cameras | Tapo, Reolink |
-| `network_scan` | devices that **announce nothing**: hosts on the hub's subnet, recognised by the manufacturer part of their MAC (IEEE table) | `{"method": "network_scan", "manufacturers": ["Espressif"]}` |
-| `port_probe` | hosts answering on a device's known port | `{"method": "port_probe", "port": 6668}` (Tuya) |
-| `device_announce` | devices that **connect to the hub** themselves (MQTT, webhook) and show up as "new device waiting" | Tasmota, ESPHome over MQTT |
-| `cloud_list` | the devices in a vendor account (after `vendor_login`) | Roborock, EZVIZ |
+| `mdns` | devices announcing a service: `{"method": "mdns", "service": "_wled._tcp", "fill": {"host": "{address}", "mac": "{txt.mac}"}}` | ✅ |
+| `ssdp` | UPnP devices: `{"method": "ssdp", "search": "urn:lge-com:service:webos-second-screen:1", "fill": {"host": "{address}", "uuid": "{uuid}"}}` | ✅ |
+| `udp_broadcast` | devices answering a UDP probe (WiZ, LIFX, Kasa) | *later*, [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) |
+| `ws_discovery` | ONVIF cameras | *later*, with the camera template (#43) |
+| `network_scan`, `port_probe` | devices that **announce nothing** | *later*, [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) |
+| `device_announce` | devices that connect to the hub (MQTT, webhook) | *later*, [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72) |
+| `cloud_list` | the devices in a vendor account | *later*, [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) |
 
-**Background discovery and the inbox:** the discovery service runs every
-template's matchers **all the time, gently** (a pass every few minutes, and
-on demand), and keeps a list of what it found. A device matching a template
-and not added yet appears in **"Found on your network"** on the Devices
-page: adding it is a tap — the template is known, the inputs pre-filled.
-A device already added that shows up at a **new address** (same identity)
-simply gets its address updated. Browsing categories stays as the way in
-for anything not found.
+**The discovery service** (`discovery.rs`) runs every template's matchers
+in the background: mDNS browses all the time; SSDP searches every 5
+minutes, and at once when a screen asks (`discover_now`: opening the Add
+page, "Search again"). What it finds, minus devices already added, is the
+**"Found on your network" inbox**: a banner on the Devices page and the
+top of the Add page, one tap to add. Entries not seen for 15 minutes are
+dropped. An added device seen at a **new address** (same identity) gets
+its address updated and its adapter restarted: no "device lost" after a
+router restart.
 
-The wizard's `discover` step runs every entry for a few seconds and shows
-one pick-list, **devices already added marked as such**, plus "Not listed?
-Enter it by hand" (the advanced variant). When nothing is found, it says
-why that may be: *"Is the device on a guest or separate IoT network? The hub
-can only find devices on its own network — enter the address by hand."*
+**Firewall:** SSDP answers come back as unicast to the port the search was
+sent from, which connection tracking doesn't recognise as a reply. The hub
+always searches from **UDP 50190** (`discovery::SSDP_PORT`), opened in
+`hub-firewall.nft`; keep the two equal. mDNS uses 5353, open already.
+
+**The dev PC receives no multicast** on this network, so discovery can only
+be tested on the board (`cargo test live_discovery -- --ignored` for a
+manual check).
 
 ### Setup
 
-One or more **variants** (the "guided vs advanced" lesson: same device,
-two ways in); each a list of **steps**. After the last step the wizard
-always asks for **name and room** — templates don't repeat that.
+One or more **variants**: the same device, several ways in ("Find it
+automatically" / "Enter the address"). Each is a list of **steps**. After
+the last step the wizard always asks for **name and room**; templates don't
+repeat that.
 
 ```jsonc
 "setup": [
@@ -161,234 +194,292 @@ always asks for **name and room** — templates don't repeat that.
 ]
 ```
 
-**Step types** — each exists for a setup pattern:
+**Step types:**
 
-| `type` | Shows | For | Key fields |
-|---|---|---|---|
-| `info` | text (+ optional image) and "Next" | all (preparation: "switch the TV on") | `text`, `image` |
-| `discover` | the pick-list above | P1–P4 | – |
-| `form` | fields | P2 (passwords), advanced variants | `fields: [input ids]` |
-| `confirm_on_device` | a waiting screen with hints and a countdown; the adapter runs an action that succeeds when the user confirms on the device | **P3** (LG/Samsung TV, Hue button, Roomba) | `action`, `hint`, `hints` (rotated while waiting), `timeout_s` |
-| `code_from_device` | a field for a code the device shows, then the adapter's action | P3 (Sony/Android TV PIN) | `action`, `field` |
-| `vendor_login` | email + password, then a one-time code if the vendor asks, then a pick-list of the account's devices | **P4/P5** (Tapo, Roborock, EZVIZ) | `action` (`login`), `otp_action`, `list_action` |
-| `choice` | one choice changing what follows | several protocols per category (Roborock miIO vs TCP) | `field`, `then: {value: [steps]}` |
-| `test` | "Testing…", then OK with the current state, or a plain-language error | all | – (adapter's `probe`) |
-| `provision_softap` | "Hold the button until the light blinks", then the hub joins the device's own hotspot, hands over the home WiFi (name + password, 2.4 GHz only) and waits for the device to appear on the home network | factory-fresh WiFi devices (Shelly, WLED/ESPHome, Tuya AP mode) | `ssid_pattern` (e.g. `"WLED-AP*"`), `action` |
-| `provision_ble` | the same, over Bluetooth (the DK2's BLE) | Espressif BLE provisioning, vendor BLE setups | `service_uuid`, `action` |
-| `smartconfig` | the WiFi password broadcast for the device to catch — **with a warning** (anyone nearby can decode it); only when a device offers nothing else | Tuya EZ mode, Espressif SmartConfig | `flavour` |
+| `type` | The screen shows | For | Fields | Status |
+|---|---|---|---|---|
+| `info` | text and "Next" | preparation ("switch the TV on") | `text`, `image` | ✅ |
+| `discover` | found devices of this type to tap, "Search again", and the template's other variants ("Enter the address") | P1–P4 | – | ✅ |
+| `form` | fields, typed on the on-screen keyboard | P2 (passwords), advanced variants | `fields: [input ids]` | ✅ |
+| `choice` | one choice; the answer picks which steps follow | several protocols per category | `field`, `then: {value: [steps]}` | ✅ |
+| `confirm_on_device` | a hint, hints that change every 8 s, and a countdown, while the adapter's action waits for the person to confirm on the device | **P3** (TV prompt, Hue button) | `action`, `hint`, `hints`, `timeout_s` (5-600, default 60) | ✅ |
+| `code_from_device` | a field for a code the device shows, then the adapter's action | P3 (Sony / Android TV PIN) | `action`, `field` | ✅ |
+| `test` | "Testing the connection…", then on, or a plain-language error with "Try again" | all | – (the adapter's `probe`) | ✅ |
+| `vendor_login` | account login, one-time code, the account's devices | P4/P5 | `action`, `otp_action`, `list_action` | *later*, #74 |
+| `provision_softap`, `provision_ble`, `smartconfig` | putting a factory-fresh device on the home WiFi | onboarding | see #71 | *later*, #71 |
 
-An adapter **action** receives the inputs collected so far, may take time
-(a `confirm_on_device` action waits for the user), and returns new values
-— e.g. the LG TV's `pair` returns `client_key`, stored as a secret.
+Templates using a *later* step type load fine but aren't offered in the
+wizard yet.
+
+An adapter **action** gets the values collected so far, may take long (a
+`confirm_on_device` action waits for the person), and returns new values,
+plain or secret: the LG TV's `pair` returns its `client_key` (secret), the
+certificate fingerprint and the MAC.
+
+The **test** step asks the adapter's `probe`: is the device there, is it
+the kind the template says, what does it tell about itself (a MAC for the
+identity, its own name, a summary like "WLED 16.0.1" or "LG OLED48A13LA").
+It also refuses a device that is **already added** ("already added, as
+Kitchen strip"), by identity, or by address without one.
+
+The **name** suggested at the end: the device's own name, else the name it
+was found under, else the template's `defaults.name`. Machine-made network
+names (`wled-6b33ac`) are skipped.
 
 ### Errors in plain language
 
-Adapters fail with an **error kind**; the wizard shows a sentence, not a
-stack trace. Built-in sentences, overridable per template:
+Adapters fail with an **error kind**; the wizard shows a sentence and, below
+it, the technical detail. Built-in sentences, overridable per template:
 
 | Kind | Default text |
 |---|---|
 | `unreachable` | "The hub can't reach the device. Is it on and on the same network?" |
 | `refused` | "The device refused the login. Check the password." |
 | `timeout` | "No answer in time. Try again." |
-| `not_confirmed` | "The device wasn't confirmed. Accept the prompt on it and try again." |
-| `unsupported` | "This device (or its firmware) isn't supported by this template." |
+| `not_confirmed` | "The device wasn't confirmed. Accept the prompt on it and try again." (also when `timeout_s` runs out) |
+| `unsupported` | "This device (or its firmware) isn't supported by this device type." |
 | `vendor` | "The vendor's service said: {message}" |
 
 ```jsonc
-"errors": { "not_confirmed": "Accept the \"Universal Controller\" prompt on the TV with its remote, then try again." }
+"errors": { "not_confirmed": "The TV didn't get the OK. Accept the \"Universal Controller\" prompt with the remote, then try again." }
 ```
 
-## 🔧 Reconfigure
+A refused *field* (a mistyped address) opens the keyboard on that field.
 
-Changing a device's settings without deleting it (a new address typed by
-hand, a changed password): **"Reconfigure"** runs the template's `form`
-fields again, pre-filled, then the `test` step. Same device, same id.
+## 🔧 Change settings and 🔁 Pair again
 
-## 🔁 Re-pairing
+Both work on an **existing** device: same id, name, room and cloud shadow
+afterwards. From the device's details page (tap its name on the Devices
+page), or `tools/hub_ws.py <hub> reconfigure <id>` / `pair-again <id>`.
 
-A device whose access stops working (the adapter reports `unauthorized`) is
-shown greyed out with **"Pair again"**. That runs a short wizard made only
-of the template's `reauth` steps (e.g. the TV's `confirm_on_device`), using
-the device's stored config — no new device, same id, name, room and cloud
-shadow.
+- **Change settings** shows every field of the template's forms, filled in
+  with the current values (secret fields empty: left empty = keep), then
+  the `test` step. It saves only if the test passes, and refuses a
+  **different** device at the new address ("That's another device, not
+  Strip. To use it, add it as a new device.").
+- **Pair again** runs only the steps whose action is in `reauth` (the TV's
+  prompt), then the test. A device shown "Needs pairing again" has the
+  button right on its card.
+
+Both end with a "save" step; the new config and secrets are stored and the
+adapter restarts with them.
 
 ## 🔒 Secrets
 
 Inputs of type `secret` and secrets an adapter returns (the TV's
-`client_key`, a vendor token) are stored **apart from the registry**:
+`client_key`) are stored **apart from the registry**:
 `/usr/local/etc/universal-controller/secrets/secrets.json`, owned by `hubd`,
-mode 600, written with `store.rs` (checksum, previous copy). They're
-**never logged, never sent to any client** — the API is write-only for
-them — and never in the device JSON the cloud sees. The device only holds a
-reference. #50 moves this one file into OP-TEE secure storage; nothing else
-changes then.
+the folder mode 700, written with `store.rs` (checksum, previous copy).
+They're **never logged** (`Secret` prints as `***`), **never sent to any
+client** (the API is write-only for them; fields never come back filled),
+and never in the device JSON or the cloud shadow. Removing a device deletes
+its secrets. #50 moves this one file into OP-TEE secure storage.
 
 ## ⚙️ Adapter interface (backend_daemon)
 
 ```rust
-/// One protocol family: "m4-led", "wled", "lg-webos", ...
-trait Adapter {
+/// One protocol family: "m4-led", "wled", "lg-webos", ... (adapters/mod.rs)
+pub trait Adapter: Send + Sync {
     fn id(&self) -> &'static str;
-
-    /// Setup: a named action a step asks for ("pair", "login", "list").
-    /// Gets the inputs so far, returns values to add (plain or secret).
-    async fn action(&self, name: &str, inputs: &Inputs) -> Result<Values, SetupError>;
-
-    /// Setup's `test` step and a first look: can we talk to it, and what's
-    /// its state right now?
-    async fn probe(&self, config: &Config, secrets: &Secrets) -> Result<Capabilities, SetupError>;
-
-    /// Runtime: start the device's own task (see below).
-    fn start(&self, device: DeviceId, config: Config, secrets: Secrets, hub: HubLink) -> DeviceHandle;
+    /// Devices that are part of the hub itself (the LED), created at start.
+    fn builtin_devices(&self) -> Vec<Device> { vec![] }
+    /// Run time: start this device's own task.
+    fn start(&self, device: &Device, hub: Hub) -> DeviceHandle;
+    /// Setup's test step: reachable? the right kind? what it says about itself.
+    fn probe<'a>(&'a self, values: &'a SetupValues) -> BoxFuture<'a, Result<Probe, SetupError>>;
+    /// A named setup action ("pair"): new values, plain or secret.
+    fn action<'a>(&'a self, name: &'a str, values: &'a SetupValues) -> BoxFuture<'a, Result<SetupValues, SetupError>>;
 }
 ```
 
-**At run time every real device has its own task** — the way the M4 LED
-already works (`control::run_led_driver`): it keeps the connection (a
-WebSocket to the TV, to WLED), reports state changes into `state.rs`, takes
-commands from `control.rs` (which routes by the device's adapter), and
-reports **health**: the device gets an `online` field (`true`, `false`,
-`"unauthorized"` — e.g. the TV's key was revoked), shown greyed-out on the
-screen. Reconnecting with backoff is the task's job; a dead device never
-blocks others.
+(`BoxFuture`: an async answer through a trait object; `async fn` in a trait
+can't be called through `dyn Adapter`.)
 
-**The adapter toolkit** — shared building blocks, so an adapter is mostly
-protocol logic: HTTP(S) client, WebSocket client, raw TCP/UDP, MQTT client,
-Wake-on-LAN, TLS with trust-on-first-use, SOAP/XML later. #40 starts it
-with what WLED and the TV need.
+**At run time every hardware device has its own task.** It keeps the
+connection, reports every state change, carries out commands and reports
+**reachability**. Through `Hub` it may:
 
-**Changes to the existing model:**
-- `source` (today `virtual` / `m4_led`) becomes the adapter's id
-  (`virtual`, `m4-led`, `wled`, `lg-webos`, …); existing registries are
-  converted on load.
-- A device gains `config` (the adapter's plain settings: host, …),
-  `identity`, `online` (`true` / `false` / `"unauthorized"`) and, for
-  battery devices, `last_seen`.
-- **New capability `media`** for the TV: `{"volume": 0-100, "muted": bool,
-  "input": "HDMI_1"}` (power stays `switch`, as device.rs already planned).
-  The other catalog capabilities (`cover`, `climate`, `vacuum`, `camera`,
-  `lock`, `energy`) arrive with their first device.
+| `Hub::` | For |
+|---|---|
+| `report(id, capability, value)` | the device's real state (what it confirmed) |
+| `set_online(id, Health)` | `online` / `offline` / `unauthorized` (only changes are passed on) |
+| `secrets(id)`, `store_secrets(id, …)` | its own secrets (the TV renews its key) |
+| `store_config(id, key, value)` | a setting it learned by itself (the TV's MAC), without a restart |
+
+Rules every adapter follows (each one learned on the real devices):
+
+- **Report the state before `online`**, so a screen never shows "online"
+  with the values from before an outage.
+- **A command's reply comes after the device confirmed.** `control.rs`
+  reads the device back and answers the client with it.
+- **Reconnect with backoff**; a dead device never blocks another (its task
+  is its own). A removed device's task ends (its command channel closes);
+  a changed config restarts it.
+- **Keep-alive counts every frame**, pongs included: a quiet but healthy
+  device must not look dead.
+
+**The toolkit** (`adapters/net.rs`), so an adapter is mostly protocol
+logic: `http_json` (HTTP/1.1 with JSON, 5 s timeout, 256 KB limit),
+`ws_connect` / `ws_open` (WebSocket, plain or TLS with a pinned
+certificate), `wake_on_lan`, `mac_from_arp` (a device's MAC from the
+kernel's ARP table). Every error has a kind (unreachable, timeout, …) for
+the wizard. UDP/TCP helpers: *later*, #75.
+
+**Online status:** a hardware device's `online` field (`"online"`,
+`"offline"`, `"unauthorized"`; absent while not known, and for virtual
+devices). It describes this run of the hub only: never saved to the flash
+(so a flapping device costs no writes), but sent to screens and the cloud
+shadow. Screens dim a device that isn't online and say why.
 
 ## 🧙 The wizard: backend-driven
 
-The **backend runs the wizard session** (which step, what's collected,
-validation, calling the adapter); the touchscreen and the phone app only
-**render the current step** and send answers. So the logic exists once,
-and the phone app (#48) needs no per-device code at all.
+The **hub runs the wizard** (`wizard.rs`): which step, what's collected,
+validation, calling the adapter, creating the device. The touchscreen and
+the phone app only **draw the current step** and send answers, so the logic
+exists once and the phone app (#48) needs no per-device code. One session
+per connection; a new start replaces it; forgotten after 10 minutes without
+an answer. The messages are on [[Device-Model]].
 
-| Request | Reply |
-|---|---|
-| `list_templates` | `templates` — id, name, category, description |
-| `wizard_start {template, variant?}` | `wizard_step {session, step, …}` |
-| `wizard_answer {session, values}` | the next `wizard_step`, or `wizard_error {field?, message}` |
-| `wizard_back {session}` | the previous step |
-| `wizard_finish {session, name, room}` | `device {…}` (added) |
-| `wizard_cancel {session}` | `ack` |
+**On the touchscreen:** Devices → **+** (or the "found" banner) → Add a
+device (found devices first, then the types by category) → the steps →
+test → name and room → back on the Devices page, the new card there. One
+Slint page (`ui/wizard.slint`) draws every step type; `ui_layer/src/setup.rs`
+keeps what's typed between two messages.
 
-Events during long steps: `wizard_progress {session, message}`
-(discovery results arriving; hints while waiting for a TV prompt).
-Sessions expire after 10 minutes of inactivity. Only one wizard at a time
-per client.
+**From the terminal:** `tools/hub_ws.py <hub> found`, `templates`,
+`add-device <template> [found=<address> | <variant>]`,
+`reconfigure <id>`, `pair-again <id>`, `remove <id>`.
 
-**On the touchscreen:** Devices → "+ Add device" → category → device type →
-(variant) → the steps → test → name and room → done, the new card
-appears. Every step type is one generic Slint component.
+## 📝 The reference devices
 
-## 📝 Reference templates
+All three templates are in `linux_a7/backend_daemon/templates/`.
 
-### M4 LED (built in — no setup)
-```jsonc
-{ "format": 1, "id": "m4-led", "version": 1, "name": "Board LED", "category": "lighting",
-  "adapter": "m4-led", "capabilities": ["switch"], "builtin": true, "setup": [] }
-```
-`builtin`: created automatically, can't be added or removed — what
-`control.rs` does today, now declared as data. #41's relays and LED strips
-follow the same pattern (`m4-relay`, `m4-ledstrip`).
+### Board LED (built in, `m4-led`)
 
-### WLED (P1: discover, test, done)
-```jsonc
-{ "format": 1, "id": "wled", "version": 1, "name": "WLED light", "category": "lighting",
-  "adapter": "wled", "capabilities": ["switch", "dimmer", "color"],
-  "inputs": [ { "id": "host", "type": "text", "label": "Address", "hint": "The IP address shown in the WLED app, e.g. 192.168.1.50", "validate": { "pattern": "host" } } ],
-  "discovery": [ { "method": "mdns", "service": "_wled._tcp", "fill": { "host": "{address}", "name": "{name}", "mac": "{txt.mac}" } } ],
-  "identity": "{mac}",
-  "setup": [
-    { "id": "guided",   "label": "Find it automatically", "steps": [ { "type": "discover" }, { "type": "test" } ] },
-    { "id": "advanced", "label": "Enter the address",     "steps": [ { "type": "form", "fields": ["host"] }, { "type": "test" } ] }
-  ],
-  "defaults": { "name": "LED strip" } }
-```
+`"builtin": true`, no inputs, discovery or setup. Created at start if
+missing, can't be removed. #41's relays and LED strips will follow the
+same pattern.
 
-### LG webOS TV (P3: confirm on the TV, secret key)
-```jsonc
-{ "format": 1, "id": "lg-webos-tv", "version": 1, "name": "LG TV (webOS)", "category": "media",
-  "adapter": "lg-webos", "capabilities": ["switch", "media"],
-  "inputs": [
-    { "id": "host", "type": "text", "label": "TV address", "validate": { "pattern": "host" } },
-    { "id": "mac",  "type": "text", "label": "TV MAC address (to switch it on)", "required": false, "validate": { "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$" } }
-  ],
-  "discovery": [ { "method": "ssdp", "search": "urn:lge-com:service:webos-second-screen:1", "fill": { "host": "{address}", "name": "{header.DLNADeviceName.lge.com}" } } ],
-  "setup": [ { "id": "guided", "label": "Find the TV", "steps": [
-      { "type": "info", "text": "Switch the TV on and keep its remote at hand." },
-      { "type": "discover" },
-      { "type": "confirm_on_device", "action": "pair", "timeout_s": 60,
-        "hint": "A prompt appears on the TV: accept it with the remote.",
-        "hints": ["Can't see it? The TV may be on another input — press Home.", "Still nothing? Check the TV is on the same network as the hub."] },
-      { "type": "test" } ] } ],
-  "errors": { "not_confirmed": "The TV didn't get the OK. Accept the \"Universal Controller\" prompt with the remote, then try again." },
-  "identity": "{mac}", "tls": "tofu", "wake": "wol", "reauth": ["pair"],
-  "defaults": { "name": "TV", "room": "Living room" } }
-```
-The adapter's `pair` action returns `client_key` → stored as a secret; the
-MAC (read from the TV after pairing if not given) is its **identity** and
-enables **Wake-on-LAN**, since a TV that's off has no network API. Newer
-TVs only accept the secure port (3001) with a **self-signed** certificate:
-`tofu` pins it. Deleting the hub from the TV's device list revokes the key:
-the TV shows as `unauthorized`, and **Pair again** repeats only `pair`.
+### WLED (P1: find it, test, done) — `wled.json`
 
-## 🛡️ Firewall
+Found by mDNS `_wled._tcp`; identity `{mac}` (from mDNS `txt.mac`, or from
+the test step). The adapter reads `/json/state`, then keeps WLED's
+WebSocket `/ws` open for live changes (made in the WLED app, by a button),
+falling back to polling if WLED refuses it. Commands are `POST /json/state`
+with `"v": true`, whose reply is the confirmation. Dimmer 0-100 % ↔ WLED
+0-255; level 0 = off. Kelvin → RGB, remembered, reported back as kelvin.
+Offline after 40 s without an answer to its pings.
 
-Replies to our own discovery probes arrive as **unicast from the device**
-to the hub's probe port. For SSDP (multicast out, unicast back) and
-WS-Discovery, connection tracking doesn't recognise them as replies: the
-default-deny firewall ([[Hardening]]) would drop them. The discovery
-service sends from **fixed source ports**, and `hub-firewall.nft` allows
-replies from the LAN to exactly those ports. mDNS already works (5353 is
-open).
+Learned on the real ESP: WLED greets a new WebSocket client with its full
+state. Read after a command, that greeting undid the command ("off"
+reported as on), so it's taken while connecting, before any command runs.
 
-## ✅ Decisions (2026-09-25)
+### LG webOS TV (P3: accept on the TV) — `lg-webos-tv.json`
 
-1. **Reference devices:** M4 LED + WLED + LG TV (the DoD's M4 relay and
-   ESP32 IR depend on #40 themselves; their templates are proven in #41/#42).
+Found by SSDP; identity `{uuid}`. Pairing (`confirm_on_device`, action
+`pair`): the hub connects to `wss://<tv>:3001` (`ws://:3000` only for old
+TVs, only on first contact), accepts the self-signed certificate once and
+keeps its fingerprint (`tls: tofu`), and registers. The TV asks "Allow?",
+the person accepts with the remote, and the TV sends a key, stored as the
+secret `client_key`. The TV's MAC is read from the TV, or from the ARP
+table if the TV doesn't say.
+
+At run time: power (`switch`), and `media`: volume, mute, input. Inputs
+are **Live TV** (the TV's channels, which are the Live TV app, not one of
+its inputs) and its HDMI/AV ports. "On" = Wake-on-LAN, re-sent every second
+until the TV answers (≤ 30 s); the reply comes once the TV reports it's
+really on (after waking it first says standby). "Off" = `system/turnOff`,
+then the hub lets go and waits 10 s. While off, the TV is shown off but
+online, since the hub can wake it. If the TV no longer accepts the key or
+shows another certificate, it's **unauthorized** and the hub stops
+connecting (each attempt would pop up a prompt) until **Pair again**.
+
+Learned on the real TV: pongs weren't counted as life (a drop every 60 s);
+"on" right after "off" hit the shutting-down TV; the reply to "on" came
+while the TV still said standby; `connectionmanager/getinfo` gave no MAC;
+channels weren't an input. All fixed, each with a test.
+
+Remote buttons, keyboard, channels and apps: #44.
+
+## ✍️ How to write a template
+
+For a device whose **protocol the hub already speaks** (an adapter
+exists). A new protocol needs an adapter first (next section).
+
+1. **Pick the adapter** that speaks the device's protocol (`wled`,
+   `lg-webos`). Its module comment in `adapters/` says which inputs it
+   reads (`host`, …), which actions it offers (`pair`) and which
+   capabilities it can report.
+2. **Copy the closest template** from `linux_a7/backend_daemon/templates/`
+   to `<your-id>.json`. Give it a new `id` (1-40 of `a-z 0-9 -`), `version: 1`,
+   a `name` and `description` people understand, and its `category`.
+3. **Capabilities:** only what the device really has. The adapter reports
+   just these (a white-only WLED strip: leave out `color`).
+4. **Inputs:** what setup needs to collect. Use `"pattern": "host"` for
+   addresses, `type: "secret"` for passwords (they go to the secrets file).
+   Mark optional ones `"required": false`.
+5. **Discovery:** if the device announces itself, a matcher that `fill`s the
+   inputs (`"host": "{address}"`) and the identity's value (`"mac":
+   "{txt.mac}"`). Find its mDNS service name with `avahi-browse -art` (on the
+   board: the PC gets no multicast here).
+6. **Identity:** a value that survives an IP change: `{mac}`, `{uuid}`, a
+   serial. Without one, the device is only known by its address.
+7. **Setup:** a `guided` variant (`discover` → … → `test`) when there's
+   discovery, and an `advanced` one (`form` → … → `test`) so it can always be
+   entered by hand. Add `info` for preparation, `confirm_on_device` /
+   `code_from_device` if the adapter pairs, `choice` for several protocols.
+   Always end with `test`.
+8. **Errors:** your own sentence for the kinds your device makes likely
+   (`not_confirmed` for a prompt).
+9. **Check it:** `cd linux_a7/backend_daemon && cargo test templates` loads
+   every template in the repo with the same checks as the hub. A mistake
+   comes back as a sentence, e.g. `variant "advanced": a step uses input
+   "hots", which isn't declared`.
+10. **Try it:** `make deploy-backend` copies the templates to the board.
+    `journalctl -u backend-daemon | grep templates` shows it loaded (or why
+    not). Then add a device with it, on the touchscreen or with
+    `tools/hub_ws.py <hub> add-device <your-id>`.
+
+Templates only come from the image for now (no uploading at run time).
+
+### A new protocol: writing an adapter
+
+1. `adapters/<name>.rs` implementing `Adapter` (see above); `adapters/mod.rs`
+   `pub mod`; register it in `main.rs`'s `Registry::new(vec![...])`.
+2. Use the toolkit (`net.rs`); keep the protocol mapping (device JSON ↔
+   capabilities) in pure functions with unit tests.
+3. **A simulator** (`adapters/<name>_sim.rs`, `#[cfg(test)]`): a small fake
+   device on 127.0.0.1 that behaves like the real one (`wled_sim.rs`,
+   `lg_sim.rs`). Test the whole adapter against it: connect, commands,
+   changes pushed from outside, going offline, setup.
+4. An `#[ignore]`d **live test** against the real device
+   (`WLED_HOST=… cargo test wled::tests::live -- --ignored`).
+5. **Add every new `.rs` file to `backend-daemon.bb`'s `SRC_URI`**: the
+   recipe lists the sources one by one, and the board build fails without
+   it (test-only simulators aren't needed there).
+6. A template for it (above).
+
+## ✅ Decisions (2026-09-25, and during the build)
+
+1. **Reference devices:** board LED + WLED + LG TV. The DoD's M4 relay and
+   ESP32 IR depend on #40 themselves; their templates come with #41/#42.
 2. **Secrets:** a separate `hubd`-only file now, OP-TEE in #50.
-3. **`media` capability:** `volume`, `muted`, `input` (+ power as `switch`);
-   apps, channels, playback later.
+3. **`media` capability:** `volume`, `muted`, `input` (+ the device's
+   `inputs`); power stays `switch`. Apps, channels, remote buttons: #44.
 4. **The wizard runs in the backend**, drawn by any client.
 5. **Templates only from the image** for now.
 6. **SmartConfig:** supported as the last option, with a warning (#71).
+7. **`online` as three strings** (`online` / `offline` / `unauthorized`)
+   rather than `true` / `false` / a string: one type is simpler for the
+   Slint and Flutter clients.
+8. **P1 completed in #75:** UDP discovery, UDP/TCP toolkit, and a generic
+   HTTP adapter (commands described in the template, no Rust) for simple
+   devices.
 
-## 🗺️ Implementation plan (after review)
-
-1. Template format (all fields above, including the ones built later) +
-   loader + checks (`templates.rs`), the three templates, unit tests.
-2. Adapter interface; move the M4 LED onto it (no behaviour change).
-3. Secrets store (+ redaction in logs).
-3b. Wizard sessions + protocol: steps, validation, plain-language errors,
-   re-pairing, reconfigure.
-4. Discovery service (mDNS, SSDP) driven by the templates' matchers,
-   running in the background; the inbox; IP auto-update by identity;
-   firewall rules for discovery replies.
-5. Adapter toolkit (HTTP, WebSocket, WoL, TLS trust-on-first-use); WLED
-   adapter + a simulated WLED for tests; end to end on the touchscreen.
-6. LG webOS adapter + a simulated TV; `media` capability (screen: volume,
-   mute, input), Wake-on-LAN, re-pairing.
-7. Touchscreen: the "Found on your network" inbox, "+ Add device",
-   generic step screens, TV controls.
-8. Board test with the real WLED and TV, wiki, DoD.
-
-**Built later, on this format:** WiFi onboarding [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71)
-(`provision_softap`, `provision_ble`, `smartconfig`), hub device services
-[#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72) (MQTT broker, webhooks, multicast, battery devices),
-Discovery+ [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) (`network_scan`, `port_probe`), vendor accounts
-[#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) (`vendor_login`, OAuth, Tapo/Roborock/EZVIZ adapters). See [[Device-Catalog]]'s coverage table.
+**Built later, on this format:** WiFi onboarding [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71),
+hub device services [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72),
+Discovery+ [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73),
+vendor accounts [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74),
+complete P1 [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75),
+TV remote [#44](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/44).
+See [[Device-Catalog]]'s coverage table.

@@ -29,8 +29,11 @@ A device describes **what it can do**, as a set of small, reusable
 | `id` | Stable id, 1–64 of `A-Z a-z 0-9 - _ :`. Also the device's AWS shadow name. |
 | `name` | What people call it, 1–64 characters, no control characters. |
 | `room` | Optional (empty = no room), ≤ 64 characters. |
-| `template` | Which template created it (#40); informative only. |
+| `template` | Which template created it (#40): see [[Device-Templates]]. |
 | `source` | Where the device's truth lives (below). |
+| `config` | Hardware only (#40): the adapter's plain settings from setup, e.g. `{"host": "192.168.1.139", "mac": "b8d61a6b33ac"}`. Never secrets; not in the cloud shadow. Absent when empty. |
+| `identity` | Hardware only (#40): what stays the same when its IP changes (a MAC, a UUID). Absent when none. |
+| `online` | Hardware only (#40): `"online"`, `"offline"` or `"unauthorized"` (it refuses the hub: pair it again). Absent while not known. Only describes the hub's current run; never saved, but in the cloud shadow. Read-only: set by the device's adapter. |
 | `capabilities` | At least one. |
 
 Any screen draws a device from its capabilities alone, with no
@@ -45,8 +48,9 @@ device-specific code: `switch` → toggle, `dimmer` → level bar, `color` → s
 | `dimmer` | `{"level": 0..100}` | 0–100 | dimmable lamps, LED strips, blinds |
 | `color` | `{"hex": "#FF8800"}` **or** `{"kelvin": 2700}` | exactly one; hex `#RRGGBB`; kelvin 1000–10000 | bulbs, LED strips |
 | `sensor` | `{"readings": {"temperature": {"value": 21.5, "unit": "°C"}}}` | names 1–32 chars, unit ≤ 16, finite value; **read-only** for clients | thermometers, Zigbee sensors |
+| `media` (#40) | `{"volume": 12, "muted": false, "input": "HDMI_1", "inputs": [{"id": "TV", "label": "Live TV"}, {"id": "HDMI_1", "label": "HDMI 1"}]}` | volume 0–100; `input` ≤ 64 chars, `""` = none of the inputs (an app); `inputs` comes from the device (≤ 32) and is **ignored in commands** (send volume, muted, input) | TVs (power is `switch`) |
 
-`media`, `vacuum`, `camera_stream` and `ir_remote` come with their devices
+`vacuum`, `camera_stream` and `ir_remote` come with their devices
 (#42–#45). Adding a capability in `device.rs` takes a state struct, `impl
 Capability` (name, settable, `check`), a field in `Capabilities`, and one
 line in `set_capability`. Nothing else changes.
@@ -56,10 +60,11 @@ line in `set_capability`. Nothing else changes.
 | `source` | Meaning |
 |---|---|
 | `virtual` | The hub's own record *is* the device (test devices, devices whose driver doesn't exist yet). Commands change it directly. |
-| `m4_led` | The board's LED LD7. A command goes to the M4 first; the state changes to what the M4 **confirms**. Built in: can't be removed or added by hand. |
+| an adapter's id: `m4-led`, `wled`, `lg-webos` (#40) | Hardware, run by that adapter ([[Device-Templates]]). A command goes to the device first; the state changes to what the device **confirms**. `m4-led` (the board's LED LD7) is built in: can't be removed or added. |
 
-More sources arrive with their drivers (Zigbee #46, ESP32 IR #42). Clients
-can only **add** `virtual` devices; hardware appears through its driver.
+Registries from before #40 said `m4_led`; it's read as `m4-led`. Clients
+can only **add** `virtual` devices by hand (`add_device`); hardware is
+added with the wizard (below).
 
 ## 🔌 Protocol v2 (`wss://<hub>:8443/ws`)
 
@@ -76,16 +81,56 @@ a message a person can act on.
 
 | Request | Reply |
 |---|---|
-| `{"action":"hello"}` | `{"type":"hello","protocol":2,"capabilities":["switch","dimmer","color","sensor"]}` |
+| `{"action":"hello"}` | `{"type":"hello","protocol":2,"capabilities":["switch","dimmer","color","sensor","media"]}` |
 | `{"action":"list_devices"}` | `{"type":"devices","devices":[ ...device... ]}` (sorted by id) |
 | `{"action":"get_device","id":"lamp-1"}` | `{"type":"device","device":{...}}`, or `"device":null` if unknown |
 | `{"action":"add_device","device":{...}}` | `{"type":"device","device":{...}}` |
 | `{"action":"update_device_info","id":"lamp-1","name":"Desk lamp","room":"Office"}` (both optional) | `{"type":"device","device":{...}}` |
-| `{"action":"remove_device","id":"lamp-1"}` | `{"type":"ack"}` |
+| `{"action":"remove_device","id":"lamp-1"}` | `{"type":"ack"}` (a hardware device's adapter stops and its secrets are deleted) |
 | `{"action":"command","id":"lamp-1","capability":"dimmer","value":{"level":30}}` | `{"type":"device","device":{...}}` (the device afterwards) |
 | `{"action":"subscribe"}` | `{"type":"ack"}`, then events |
 | `{"action":"get_settings"}` | `{"type":"settings","mode":"dark","accent":"sky","density":"comfortable","time_zone":"UTC"}` (#39) |
 | `{"action":"set_settings","mode":"light","time_zone":"Europe/Bucharest"}` (any of the four, only those change) | `{"type":"settings",...}` (all four, afterwards) |
+
+**Adding devices (#40).** The hub runs the wizard; a client draws the
+current step and sends answers. One session per connection (a new start
+replaces it), forgotten after 10 minutes without an answer. Full
+background on [[Device-Templates]].
+
+| Request | Reply |
+|---|---|
+| `{"action":"list_found"}` | `{"type":"found","devices":[{"template":"wled","name":"WLED-Desk","address":"192.168.1.139","values":{"host":"…","mac":"…"},"identity":"…"}]}`: found on the LAN, not added yet |
+| `{"action":"discover_now"}` | `{"type":"ack"}`: a search round now (the list changes later: `found_changed`) |
+| `{"action":"list_templates"}` | `{"type":"templates","templates":[{"id":"wled","name":"WLED light","category":"lighting","description":"…","variants":[{"id":"guided","label":"Find it automatically"},…],"can_reauth":false,"can_reconfigure":true}]}`, sorted by category, then name |
+| `{"action":"wizard_start","template":"wled","variant":"advanced"}` (`variant` optional: default the first); or `"found":"192.168.1.139"` (a device from `list_found`: its discover step is skipped) | `wizard_step` |
+| `{"action":"wizard_answer","session":"…","values":{…}}` | the next `wizard_step`, or `wizard_error` (the step stays) |
+| `{"action":"wizard_back","session":"…"}` | the previous `wizard_step` (answers kept) |
+| `{"action":"wizard_finish","session":"…","name":"Desk strip","room":"Office"}` | `{"type":"device","device":{…}}`: added, its adapter running |
+| `{"action":"wizard_cancel","session":"…"}` | `{"type":"ack"}` |
+| `{"action":"wizard_reauth","device":"lg-tv-webos"}` | `wizard_step`: "pair again" for an existing device |
+| `{"action":"wizard_reconfigure","device":"wled-6b33ac"}` | `wizard_step`: "change settings" |
+
+**`wizard_step`**: `{"type":"wizard_step","session":"…","template":"wled","variant":"guided","number":1,"step":"…", …}`,
+plus, by `step`:
+
+| `step` | Extra fields | The client answers (`values`) |
+|---|---|---|
+| `info` | `text`, `image`? | `{}` |
+| `discover` | `found`: `[{"address","name"}]` | `{"found":"<address>"}`, or `{}` = search again (the step comes back refreshed) |
+| `form` | `fields`: `[{"id","type","label","hint","required","choices"?,"value"?}]` (`value`: prefilled, never for `secret`) | `{"<id>": value, …}` |
+| `choice` | `field` (as above, `type` `choice`) | `{"<id>": value}` |
+| `confirm_on_device` | `hint`, `hints`, `timeout_s` | `{}` **at once**; the reply comes when the person confirmed on the device (or the time ran out). Show the hint and a countdown meanwhile. |
+| `code_from_device` | `field` | `{"<id>": code}` |
+| `test` | – | `{}` **at once**; show "Testing…" until the reply |
+| `name` | `name`, `room` (suggested), `summary` ("WLED 16.0.1") | → `wizard_finish` with name and room |
+| `save` | `device` (its name), `summary` | → `wizard_finish` (name/room not needed) |
+
+**`wizard_error`**: `{"type":"wizard_error","session":"…","field":"host","message":"Address: an IP address like 192.168.1.50, or a name like wled.local.","detail":"…"}`
+(`field` and `detail` optional). `message` is for people; `detail` is the
+technical cause. A `session` of `""` means it never started (unknown type,
+device gone).
+
+The wizard is allowed on both doors: a paired phone may add devices.
 
 **Events** (after `subscribe`):
 
@@ -95,6 +140,7 @@ a message a person can act on.
 | `{"type":"device_removed","id":"lamp-1"}` | removed (locally or by deleting its AWS shadow) |
 | `{"type":"events_lost"}` | the client fell > 64 events behind: call `list_devices` again |
 | `{"type":"settings_changed","mode":...,"accent":...,"density":...,"time_zone":...}` | the hub's settings changed, from any client (#39) |
+| `{"type":"found_changed"}` | the "found on your network" list changed (#40): call `list_found` |
 
 A command that changes nothing (a lamp that's already on, set to on) is
 answered but produces **no event** and no flash write. **Recommended client
@@ -107,7 +153,12 @@ between is missed. That's what the touchscreen does.
 {"action":"command","id":"ld7","capability":"switch","value":{"on":true}}
 {"action":"command","id":"bulb","capability":"color","value":{"hex":"#FF0000"}}
 {"action":"command","id":"bulb","capability":"color","value":{"kelvin":2700}}
+{"action":"command","id":"lg-tv-webos","capability":"media","value":{"volume":10,"muted":false,"input":"TV"}}
 ```
+
+A command to hardware that can't carry it out fails with the reason, e.g.
+"can't reach 192.168.1.139: …", "The TV is off. Switch it on first.", "The
+TV can't be controlled: it needs to be paired again."
 
 Typical refusals: `tv has no capability "dimmer"`, `dimmer level must be
 0-100, got 150`, `unknown field 'colour', expected one of 'switch',
@@ -121,7 +172,9 @@ are on [[Network-and-WiFi]]; the settings (design preset, time zone) on
 `set_led` and `get_led_state` no longer exist.
 
 **From the command line:** `tools/hub_ws.py` (`list`, `add`, `set`,
-`on`/`off`, `rename`, `remove`, and `watch` for live events).
+`on`/`off`, `rename`, `remove`, `watch` for live events; since #40 `found`,
+`discover`, `templates`, and the wizard step by step: `add-device`,
+`reconfigure`, `pair-again`).
 
 ## 🧭 One door for every command
 
@@ -191,6 +244,13 @@ avoids a visible jump back. On a device that also has a `switch`, the level
 bar is greyed out and ignores touches while it's off (it still shows the
 level it will turn on with). That's a rule of the screen only; the protocol
 still accepts a level change while off, so an app or automation can preset it.
+
+**Since #40:** a card whose device isn't online is dimmed, with the reason
+under its name ("Offline", "Needs pairing again" + a **Pair again**
+button). A TV card has a volume bar, Mute, and a button per input (Live
+TV, HDMI 1…). Tapping a device's name opens its details: Change settings,
+Pair again, Remove. **+** in the header, or the "new devices found" banner,
+opens Add a device (see [[Device-Templates]]).
 
 **Accented names render:** the software renderer only draws characters
 embedded at build time. `theme.slint`'s `Glyphs` lists the accented Latin

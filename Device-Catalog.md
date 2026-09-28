@@ -30,6 +30,16 @@ express them — not the brands.
 only way to control something important. **P6 (Matter)** is strategic —
 one adapter, hundreds of brands — and big enough for its own issue.
 
+### Status (2026-09-28, after #40)
+
+| Pattern | Framework (wizard, steps, secrets) | Devices working |
+|---|---|---|
+| **P1** | ✅ | **WLED** (verified). Every other P1 protocol needs its adapter; [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) adds UDP broadcast discovery, UDP/TCP helpers and a **generic HTTP adapter** (simple devices with only a template) |
+| **P2** | ✅ (`secret` inputs, `form` step) | none yet: first with the camera (#43) |
+| **P3** | ✅ (`confirm_on_device`, `code_from_device`, pair again, TLS pinning, Wake-on-LAN) | **LG webOS TV** (verified, OLED48A1) |
+| **P4, P5** | format only (`vendor_login`) | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) |
+| **P6** | – | its own issue |
+
 ## 🔌 Connecting over WiFi: the seven questions
 
 The patterns above answer only *how a device is authenticated at setup*.
@@ -55,19 +65,20 @@ template format ([[Device-Templates]]) has a field or step for each answer.
 | 1 | SmartConfig | step `smartconfig`, only when nothing else exists, with a warning | [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71) | ESP32 + example |
 | 1 | WPS, device menu | `info` step | #40 | – |
 | 2 | mDNS, SSDP | discovery service | **#40** | WLED, LG TV |
-| 2 | UDP broadcast, WS-Discovery | same service | with their first adapter | Tapo camera |
+| 2 | UDP broadcast | same service | [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) | simulated WiZ |
+| 2 | WS-Discovery | same service | with the camera template (#43) | Tapo camera |
 | 2 | Network scan, MAC manufacturer, port probe | `network_scan`, `port_probe` | [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) | the LAN |
 | 2, 3 | Device announces itself / connects to the hub | hub services: MQTT broker, webhook receiver (+ firewall) | [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72) | WLED over MQTT, Tasmota/ESPHome |
 | 3 | Hub → device | per-device adapter task | **#40** | WLED, LG TV |
-| 3 | Device broadcasts | multicast listeners | with its first device | – |
+| 3 | Device broadcasts | multicast listeners | [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) | – |
 | 3, 5 | Vendor cloud, 2FA, OAuth | `vendor_login` (+ OAuth device-code login) | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) | EZVIZ, Roborock, Tapo camera |
-| 4 | Protocols | adapter toolkit (HTTP, WebSocket, WoL first) | grows; **#40** starts it | – |
+| 4 | Protocols | adapter toolkit: HTTP, WebSocket (plain and TLS-pinned), Wake-on-LAN, MAC from ARP **(#40)**; UDP/TCP ([#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75)) | grows | – |
 | 5 | Self-signed TLS | `tls: "tofu"`, fingerprint stored with the device | **#40** (newer LG TVs) | LG TV |
 | 5 | Revoked / expired access | `online: "unauthorized"` + `reauth` steps | **#40** | LG TV |
 | 6 | Sleeping battery devices | `power: "battery"`, `report_interval_s` → "last seen" | [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72) | ESP32 in deep sleep |
 | 6 | Gone when off | `wake: "wol"`; IR (#42) as fallback | **#40** | LG TV |
 | 7 | IP changes | stable `identity` (MAC/serial/UUID), found again at the new address | **#40** | WLED, LG TV |
-| 7 | VLAN, guest WiFi | manual IP + a plain-language hint when nothing is found | **#40** | – |
+| 7 | VLAN, guest WiFi | manual IP: the discover step always offers "Enter the address" | **#40** | – |
 | 7 | 2.4 GHz only | hint while provisioning | [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71) | – |
 | 7 | Hub's own device WiFi (`uap0`) | optional, not scheduled | – | – |
 
@@ -149,8 +160,9 @@ template format ([[Device-Templates]]) has a field or step for each answer.
 
 ## 🧩 Capabilities this list needs
 
-Today: `switch`, `dimmer`, `color`, `sensor` ([[Device-Model]]). The
-catalog also needs **`media`** (power, volume, mute, input, playback),
+Today: `switch`, `dimmer`, `color`, `sensor`, and **`media`** (volume,
+mute, input; since #40) ([[Device-Model]]). Playback, apps and channels
+come with #44. The catalog also needs
 **`cover`** (position, open/close/stop), **`climate`** (mode, target
 temperature, fan), **`vacuum`** (start/stop/dock, status), **`camera`**
 (stream, snapshot), **`lock`**, **`energy`** (power W, energy kWh).
@@ -159,12 +171,12 @@ temperature, fan), **`vacuum`** (start/stop/dock, status), **`camera`**
 
 | Pattern | Device | Used for |
 |---|---|---|
-| P1 | WLED on ESP32 boards | #40 reference (mDNS, color) |
+| P1 | WLED on ESP32 boards | #40 reference (mDNS, color): ✅ verified |
 | P2 + P4 | Tapo camera | camera adapter (later) |
-| P3 | LG webOS TV | #40 reference (SSDP, confirm on TV, secret) |
+| P3 | LG webOS TV (OLED48A1, webOS 6) | #40 reference (SSDP, confirm on TV, secret, TLS pinning, Wake-on-LAN): ✅ verified |
 | P4 | Roborock vacuum | vacuum adapter (later) |
 | P5 | EZVIZ T30B plug | vendor-login step, cloud adapter (later) |
-| – | M4 LED (built in) | #40 reference (built-in hardware) |
+| – | M4 LED (built in) | #40 reference (built-in hardware): ✅ on the adapter interface |
 | – | ESP32-CAM boards | camera work (#43) |
 | P6 | *(Tapo P110M, when Matter comes)* | Matter issue |
 
