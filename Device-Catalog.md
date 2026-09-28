@@ -160,14 +160,16 @@ template format ([[Device-Templates]]) has a field or step for each answer.
 
 ## 🧩 Capabilities this list needs
 
-Today: `switch`, `dimmer`, `color`, `sensor`, and **`media`** (volume,
-mute, input; since #40) ([[Device-Model]]). Playback, apps and channels
-come with #44. The catalog also needs
-**`cover`** (position, open/close/stop), **`climate`** (mode, target
-temperature, fan), **`lock`** and **`energy`** (power W, energy kWh), all in
-[#77](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/77);
+Today: `switch`, `dimmer`, `color`, `sensor`, **`media`** (volume, mute,
+input since #40; the app on screen and the channel since #44) and
+**`remote`** (buttons, keyboard; #44), plus device **actions** (press a
+button, list and search channels, launch an app) ([[Device-Model]]). Still
+needed: **`cover`** (position, open/close/stop), **`climate`** (mode,
+target temperature, fan), **`lock`** and **`energy`** (power W, energy
+kWh), all in [#77](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/77);
 **`vacuum`** (start/stop/dock, status) in #45; **`camera`** (stream,
-snapshot) in #43; remote buttons in #42/#44; the color picker in #41.
+snapshot) in #43; IR remotes in #42 (reusing `remote`); the color picker
+in #41.
 
 ## 🧪 Test devices in the project
 

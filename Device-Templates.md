@@ -321,9 +321,17 @@ Rules every adapter follows (each one learned on the real devices):
 **The toolkit** (`adapters/net.rs`), so an adapter is mostly protocol
 logic: `http_json` (HTTP/1.1 with JSON, 5 s timeout, 256 KB limit),
 `ws_connect` / `ws_open` (WebSocket, plain or TLS with a pinned
-certificate), `wake_on_lan`, `mac_from_arp` (a device's MAC from the
+certificate; `ws_open_sized` for devices that send big messages by design,
+up to 16 MB), `wake_on_lan`, `mac_from_arp` (a device's MAC from the
 kernel's ARP table). Every error has a kind (unreachable, timeout, …) for
-the wizard. UDP/TCP helpers: *later*, #75.
+the wizard. `adapters/channels.rs`: the channel search and paging every
+TV adapter shares. UDP/TCP helpers: *later*, #75.
+
+**Actions** (#44): besides commands (set a state), a task receives
+`DeviceCmd::Action` (press a button, list the channels…), already checked
+by `device::check_action`; it answers with the action's result.
+`DeviceCmd::refuse` answers either kind with an error (a device that's
+off). The action list and its rules are on [[Device-Model]].
 
 **Online status:** a hardware device's `online` field (`"online"`,
 `"offline"`, `"unauthorized"`; absent while not known, and for virtual
@@ -384,9 +392,16 @@ the person accepts with the remote, and the TV sends a key, stored as the
 secret `client_key`. The TV's MAC is read from the TV, or from the ARP
 table if the TV doesn't say.
 
-At run time: power (`switch`), and `media`: volume, mute, input. Inputs
-are **Live TV** (the TV's channels, which are the Live TV app, not one of
-its inputs) and its HDMI/AV ports. "On" = Wake-on-LAN, re-sent every second
+At run time: power (`switch`), and `media`: volume, mute, input, the app
+on screen and, while watching TV, the channel. Inputs are **Live TV** (the
+TV's channels, which are the Live TV app, not one of its inputs) and its
+HDMI/AV ports. And the **remote** (#44): buttons go over the TV's second
+WebSocket (the "pointer input socket", its address from
+`networkinput/getPointerInputSocket`, the same pinned certificate; opened
+when needed, again after 30 s idle), text through the TV's `ime` service,
+apps through `listLaunchPoints` / `launcher`, channels through
+`getChannelList` / `openChannel` (the hub keeps the list for search and
+paging) and `getCurrentChannel` (followed while Live TV is on). "On" = Wake-on-LAN, re-sent every second
 until the TV answers (≤ 30 s); the reply comes once the TV reports it's
 really on (after waking it first says standby). "Off" = `system/turnOff`,
 then the hub lets go and waits 10 s. While off, the TV is shown off but
@@ -399,7 +414,18 @@ Learned on the real TV: pongs weren't counted as life (a drop every 60 s);
 while the TV still said standby; `connectionmanager/getinfo` gave no MAC;
 channels weren't an input. All fixed, each with a test.
 
-Remote buttons, keyboard, channels and apps: #44.
+Learned in #44:
+- **The TV grants only the permissions asked for at pairing** ("401
+  insufficient permissions" otherwise). #40 asked for a trimmed list; the
+  hub now asks for Home Assistant's full list, and a refused request says
+  "pair it again". A TV paired with an older list needs **Pair again**
+  once.
+- **The channel list is one message**: 365 KB for ~400 channels. Over the
+  WebSocket's size limit the whole connection drops, so the TV's main
+  connection allows 16 MB.
+- **Following the channel** must restart on every new connection, and be
+  asked for again while Live TV starts up: right after waking, the TV
+  refuses it (every 5 s, up to a minute).
 
 ## ✍️ How to write a template
 
@@ -475,6 +501,12 @@ Templates only come from the image for now (no uploading at run time).
 8. **P1 completed in #75:** UDP discovery, UDP/TCP toolkit, and a generic
    HTTP adapter (commands described in the template, no Rust) for simple
    devices.
+9. **Actions are generic (#44):** one `device_action` request for every
+   one-off thing a device can do (a remote's button, a list), checked in
+   one place, so the IR blaster (#42), vacuums (#45) and blinds (#77) reuse
+   it rather than each getting its own requests.
+10. **Long lists stay on the hub (#44):** a TV's channels are searched and
+    paged by the hub; clients get pages, never the whole list.
 
 **Built later, on this format:** WiFi onboarding [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71),
 hub device services [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72),

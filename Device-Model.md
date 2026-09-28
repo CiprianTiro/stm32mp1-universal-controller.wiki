@@ -48,10 +48,11 @@ device-specific code: `switch` → toggle, `dimmer` → level bar, `color` → s
 | `dimmer` | `{"level": 0..100}` | 0–100 | dimmable lamps, LED strips, blinds |
 | `color` | `{"hex": "#FF8800"}` **or** `{"kelvin": 2700}` | exactly one; hex `#RRGGBB`; kelvin 1000–10000 | bulbs, LED strips |
 | `sensor` | `{"readings": {"temperature": {"value": 21.5, "unit": "°C"}}}` | names 1–32 chars, unit ≤ 16, finite value; **read-only** for clients | thermometers, Zigbee sensors |
-| `media` (#40) | `{"volume": 12, "muted": false, "input": "HDMI_1", "inputs": [{"id": "TV", "label": "Live TV"}, {"id": "HDMI_1", "label": "HDMI 1"}]}` | volume 0–100; `input` ≤ 64 chars, `""` = none of the inputs (an app); `inputs` comes from the device (≤ 32) and is **ignored in commands** (send volume, muted, input) | TVs (power is `switch`) |
+| `media` (#40, #44) | `{"volume": 12, "muted": false, "input": "TV", "inputs": [{"id": "TV", "label": "Live TV"}, {"id": "HDMI_1", "label": "HDMI 1"}], "app": {"id": "com.webos.app.livetv", "label": "Live TV"}, "channel": {"id": "…", "number": "5", "name": "Pro TV"}}` | volume 0–100; `input` ≤ 64 chars, `""` = none of the inputs (an app); `inputs`, `app` (what's on screen) and `channel` (only while watching TV) come from the device and are **ignored in commands** (send volume, muted, input). Apps and channels are *chosen* with actions (below). | TVs (power is `switch`) |
+| `remote` (#44) | `{"buttons": ["UP", "DOWN", "OK", …], "keyboard": true}` | **read-only**: the device says which buttons it has (names from the hub's list, the same for every brand: `UP DOWN LEFT RIGHT OK BACK HOME MENU EXIT INFO VOLUME_UP VOLUME_DOWN MUTE CHANNEL_UP CHANNEL_DOWN PLAY PAUSE STOP REWIND FAST_FORWARD 0–9 RED GREEN YELLOW BLUE`) and whether text can be typed into it. Buttons are *pressed* with actions. | TVs; the IR blaster (#42) later |
 
-`vacuum`, `camera_stream` and `ir_remote` come with their devices
-(#42–#45). Adding a capability in `device.rs` takes a state struct, `impl
+`vacuum` (#45), `camera` (#43), `cover`, `climate`, `lock`, `energy` (#77)
+come with their devices. Adding a capability in `device.rs` takes a state struct, `impl
 Capability` (name, settable, `check`), a field in `Capabilities`, and one
 line in `set_capability`. Nothing else changes.
 
@@ -81,16 +82,50 @@ a message a person can act on.
 
 | Request | Reply |
 |---|---|
-| `{"action":"hello"}` | `{"type":"hello","protocol":2,"capabilities":["switch","dimmer","color","sensor","media"]}` |
+| `{"action":"hello"}` | `{"type":"hello","protocol":2,"capabilities":["switch","dimmer","color","sensor","media","remote"]}` |
 | `{"action":"list_devices"}` | `{"type":"devices","devices":[ ...device... ]}` (sorted by id) |
 | `{"action":"get_device","id":"lamp-1"}` | `{"type":"device","device":{...}}`, or `"device":null` if unknown |
 | `{"action":"add_device","device":{...}}` | `{"type":"device","device":{...}}` |
 | `{"action":"update_device_info","id":"lamp-1","name":"Desk lamp","room":"Office"}` (both optional) | `{"type":"device","device":{...}}` |
 | `{"action":"remove_device","id":"lamp-1"}` | `{"type":"ack"}` (a hardware device's adapter stops and its secrets are deleted) |
 | `{"action":"command","id":"lamp-1","capability":"dimmer","value":{"level":30}}` | `{"type":"device","device":{...}}` (the device afterwards) |
+| `{"action":"device_action","id":"tv","capability":"remote","name":"press","args":{"button":"UP"}}` (#44) | `{"type":"action_result","result":{…}}`: see Actions below |
 | `{"action":"subscribe"}` | `{"type":"ack"}`, then events |
 | `{"action":"get_settings"}` | `{"type":"settings","mode":"dark","accent":"sky","density":"comfortable","time_zone":"UTC"}` (#39) |
 | `{"action":"set_settings","mode":"light","time_zone":"Europe/Bucharest"}` (any of the four, only those change) | `{"type":"settings",...}` (all four, afterwards) |
+
+**Replies come in order, but nothing waits for a slow device.** A command
+or action to hardware can take seconds (an unplugged WLED: 5 s until
+"can't reach"; waking a TV: up to 30 s; a wizard's pairing step: a
+minute). Those run in the background (up to 32 per connection): other
+requests are carried out meanwhile, and events keep coming, so another
+device reacts at once (its `device_changed` arrives immediately). The
+**replies** still come in the order of the requests, so a client can
+match them by order. Cloud commands (AWS) don't wait for each other either.
+
+**Actions (#44).** One-off requests that change no state by themselves
+(pressing a button; asking for a list); any state change they cause comes
+as a `device_changed` event. Checked by the hub before the device sees
+them (an unknown button or a device without the capability is refused
+with a sentence). Virtual devices have none.
+
+| Capability | `name` | `args` | `result` |
+|---|---|---|---|
+| `remote` | `press` | `{"button": "UP"}` (one of the device's `buttons`) | `{}` |
+| `remote` | `type` | `{"text": "stranger things"}` (1–256 chars): into the TV's active text field | `{}` |
+| `remote` | `delete` | `{"count": 1}` (1–256): characters before the cursor | `{}` |
+| `remote` | `submit` | – : the keyboard's Enter | `{}` |
+| `media` | `apps` | – | `{"apps": [{"id": "netflix", "label": "Netflix"}, …]}` |
+| `media` | `launch` | `{"app": "netflix"}` | `{}` |
+| `media` | `channels` | `{"query"?: "pro", "offset"?: 0, "limit"?: 100}` (limit ≤ 500) | `{"channels": [{"id","number","name"}, …], "total": 7}`: one page of the matching channels |
+| `media` | `tune` | `{"channel": "<id from channels>"}` | `{}` |
+
+**The channel search** works the same for every TV: digits find channel
+**numbers** starting with them (the exact one first); any text finds
+**names** containing it, ignoring case and accents ("stiri" finds
+"Știri"). A TV can have thousands of channels, so a client gets pages;
+`total` says how many match. Opening the list (no query, offset 0) makes
+the hub fetch it from the TV again.
 
 **Adding devices (#40).** The hub runs the wizard; a client draws the
 current step and sends answers. One session per connection (a new start
@@ -174,7 +209,8 @@ are on [[Network-and-WiFi]]; the settings (design preset, time zone) on
 **From the command line:** `tools/hub_ws.py` (`list`, `add`, `set`,
 `on`/`off`, `rename`, `remove`, `watch` for live events; since #40 `found`,
 `discover`, `templates`, and the wizard step by step: `add-device`,
-`reconfigure`, `pair-again`).
+`reconfigure`, `pair-again`; since #44 `press <id> <BUTTON>`, `type <id>
+'<text>'` and `action <id> <capability> <name> ['<args>']`).
 
 ## 🧭 One door for every command
 
@@ -248,8 +284,11 @@ still accepts a level change while off, so an app or automation can preset it.
 **Since #40:** a card whose device isn't online is dimmed, with the reason
 under its name ("Offline", "Needs pairing again" + a **Pair again**
 button). A TV card has a volume bar, Mute, and a button per input (Live
-TV, HDMI 1…). Tapping a device's name opens its details: Change settings,
-Pair again, Remove. **+** in the header, or the "new devices found" banner,
+TV, HDMI 1…), what's on screen ("Live TV • 5 Pro TV") and a **Remote**
+button (#44): Home/Back/Menu, arrows and OK, volume, mute, channel ±,
+media keys, **Apps**, **Channels** (search + "show more") and a
+**Keyboard** for the TV's text fields. Tapping a device's name opens its
+details: Change settings, Pair again, Remove. **+** in the header, or the "new devices found" banner,
 opens Add a device (see [[Device-Templates]]).
 
 **Accented names render:** the software renderer only draws characters
