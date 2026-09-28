@@ -155,8 +155,31 @@ template format ([[Device-Templates]]) has a field or step for each answer.
 | Anything MQTT | the hub's broker | P2 |
 | Home Connect, Miele, LG ThinQ, SmartThings appliances | cloud | P5 |
 
-**Not WiFi, covered elsewhere:** Zigbee (#46), IR via the ESP32 add-on
-(#42), the M4's wired relays and LED strips (#41), BLE sensors/locks.
+**Not WiFi, covered elsewhere:** see "Every way the hub reaches devices"
+below.
+
+## 🗺️ Every way the hub reaches devices (plan, 2026-09-28)
+
+The goal: as close to **every device a household has** as possible. Each
+way in is one issue; together they leave out only Z-Wave (rare here; a USB
+stick like Zigbee's could add it later).
+
+| Way | Covers | Issue |
+|---|---|---|
+| WiFi / LAN, local (P1–P3) | WLED ✅, LG TV ✅, Shelly, WiZ, Tasmota / ESPHome, Yeelight… | #40 ✅, #44 ✅, [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) |
+| **IR** (ESP32 blaster) | anything with an IR remote: TVs, AC / heat pumps (full state), heaters, fans, LED strips, audio; with or without the original remote (code finder) | [#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42) |
+| **Zigbee** (USB coordinator) | thousands of cheap sensors, bulbs, plugs, switches, blinds | [#46](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/46) |
+| **Matter** (WiFi, then Thread) | every new certified device, any brand | [#79](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/79) |
+| Vendor accounts (P4 / P5) | Tapo camera, Roborock, EZVIZ, Tuya / Smart Life | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) (+ #43 camera, #45 vacuum) |
+| **433 MHz radio** (ESP32 + CC1101 add-on) | RF remote sockets, blinds, doorbells, fans, RF LED-strip remotes, 433 MHz sensors | [#80](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/80) |
+| **Bluetooth LE** (the DK2's own radio) | BLE thermometers (Xiaomi, SwitchBot, Govee), plant sensors, BLE plugs, locks | [#81](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/81) |
+| Wired on the hub (M4) | relays, LED strips | [#41](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/41) |
+| Getting devices onto WiFi, battery devices, silent devices | onboarding, MQTT broker, network scan | [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71), [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72), [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) |
+
+**Order of work:** #77 capabilities (no hardware) → #42 IR → #75 P1 →
+#46 Zigbee → #47 automations → #79 Matter → #74 accounts (+ #43, #45) →
+#80 433 MHz, #81 BLE → #41 wired, #71–#73. The test hardware for each is
+in the table below.
 
 ## 🧩 Capabilities this list needs
 
@@ -183,6 +206,13 @@ in #41.
 | – | M4 LED (built in) | #40 reference (built-in hardware): ✅ on the adapter interface |
 | – | ESP32-CAM boards | camera work (#43) |
 | P6 | *(to order: Tapo P110M; for Thread a USB Thread radio + a Thread device)* | Matter, #79 |
+| IR | *(to order)* ESP32-S3 ×2, TSOP38238, BC337, SHT31; IR LEDs owned | #42 |
+| P1 | *(to order)* WiZ colour bulb, Shelly Plug S Gen3, ESP32-C3 + SHT31 (Tasmota); optional Yeelight | #75 |
+| Zigbee | *(to order)* SONOFF ZBDongle-E, SNZB-02D sensor, IKEA TRÅDFRI colour bulb, metering plug | #46 |
+| Thread | *(to order)* nRF52840 Dongle, Aqara W100 / Eve Weather | #79 |
+| 433 MHz | *(to order)* ESP32 + CC1101, a remote socket set | #80 |
+| BLE | *(to order)* Xiaomi LYWSD03MMC ×1–2 | #81 |
+| wired | *(to order)* 4-ch relay module, WS2815/WS2812B strip + 74AHCT125 | #41 |
 
 ## 📈 Adapter priority
 
