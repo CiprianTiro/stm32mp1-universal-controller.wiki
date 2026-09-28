@@ -164,8 +164,10 @@ Today: `switch`, `dimmer`, `color`, `sensor`, and **`media`** (volume,
 mute, input; since #40) ([[Device-Model]]). Playback, apps and channels
 come with #44. The catalog also needs
 **`cover`** (position, open/close/stop), **`climate`** (mode, target
-temperature, fan), **`vacuum`** (start/stop/dock, status), **`camera`**
-(stream, snapshot), **`lock`**, **`energy`** (power W, energy kWh).
+temperature, fan), **`lock`** and **`energy`** (power W, energy kWh), all in
+[#77](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/77);
+**`vacuum`** (start/stop/dock, status) in #45; **`camera`** (stream,
+snapshot) in #43; remote buttons in #42/#44; the color picker in #41.
 
 ## 🧪 Test devices in the project
 
