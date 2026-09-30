@@ -5,9 +5,9 @@ Breadboard circuit for the ESP32-S3 IR blaster add-on
 an IR LED to **send** codes and a 38 kHz IR receiver to **learn** them from an
 original remote. An optional temperature/humidity sensor can be added later.
 
-> **Status:** breadboard design, not yet verified on hardware. Two pinouts
-> (transistor, receiver) depend on the exact part bought and must be confirmed
-> before power-up. See [Which leg is which](#4-which-leg-is-which).
+> **Status:** breadboard design, not yet verified on hardware. Receiver pinout
+> confirmed from the seller's datasheet (OUT–GND–VCC). Transistor pinout assumed
+> E–B–C (no datasheet from the seller); see [Which leg is which](#4-which-leg-is-which).
 
 **Build the circuit with USB unplugged.**
 
@@ -121,8 +121,8 @@ along the header.
 | Part | How to tell |
 |---|---|
 | **IR LED** | Long leg = **+** (to R1). Short leg and the flat edge of the rim = **−** (to Q1). |
-| **2N2222** | Flat face toward you, legs down. The **middle leg is always the base**. The outer two depend on the maker: `PN2222A` (Fairchild/onsemi) = **E B C**, `P2N2222A` (onsemi) = **C B E**, unbranded `2N2222` comes both ways. Read the marking and check the seller's datasheet. If E and C end up swapped nothing is damaged at 5 V; the LED is just very weak. |
-| **CHQ1838** | Dome toward you, legs down. The usual order (VS1838B, TSOP38238) is **OUT – GND – VCC**, but clones differ, and **reversed power can destroy it**. Confirm from the product page/datasheet. |
+| **2N2222** | Flat face toward you, legs down. The **middle leg is always the base**. Optimus's `2N2222 331` has no datasheet; we use **E – B – C**, the most common order for generic parts. The outer two depend on the maker: `PN2222A` (Fairchild/onsemi) = **E B C**, `P2N2222A` (onsemi) = **C B E**, unbranded `2N2222` comes both ways. Read the marking and check the seller's datasheet. If E and C end up swapped nothing is damaged at 5 V; the LED is just very weak. To check: temporarily feed the base through 10 kΩ from 3V3 (no pull-down). Correct way round, ~3–3.5 V across R1; reversed, under ~0.5 V. |
+| **CHQ1838** | Lens toward you, legs down: **OUT – GND – VCC**, confirmed from the [Optimus datasheet](https://www.optimusdigital.ro/ro/index.php?controller=attachment&id_attachment=4) ("TL1838", drawing marked CHQ 1838). The GND–OUT–VCC drawing on the product page is only a block diagram. Its example powers the receiver from 5V, which is fine for an Arduino but **not for the ESP32**: use 3V3. |
 | **100 µF** | Striped side = **−** (to GND), long leg = **+** (to 5V). Reversed, it can bulge or pop. |
 
 **IR LED vs photodiode:** a 940 nm photodiode looks almost the same as an IR
@@ -135,8 +135,8 @@ LED. To tell them apart:
 
 ## 5. Before plugging in USB
 
-- [ ] Transistor marking read, E and C placed per its datasheet.
-- [ ] CHQ1838 pinout confirmed from its datasheet or product page.
+- [ ] Transistor placed E–B–C (optionally checked with the 10 kΩ test above).
+- [ ] CHQ1838 placed OUT–GND–VCC, lens toward you.
 - [ ] The 5 mm part is an IR LED, not the photodiode.
 - [ ] Receiver VCC goes to **3V3**, not 5V.
 - [ ] C1's stripe goes to GND.
