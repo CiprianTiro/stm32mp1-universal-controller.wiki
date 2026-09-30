@@ -1,5 +1,7 @@
 # IR Blaster Hardware (#42)
 
+Software, pairing and how to use it: [[IR-Blaster]].
+
 Breadboard circuit for the ESP32-S3 IR blaster add-on
 ([#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42)):
 two IR LEDs to **send** codes and a 38 kHz IR receiver to **learn** them from

@@ -35,6 +35,27 @@ USB keyboard ┘              │                         ws.rs / rpmsg.rs
 Runs as `ui-layer.service` (user `hubui`, see [[Hardening]]), restarts on
 failure after 2 s. Hardware image only: QEMU has no display or touch panel.
 
+### Remotes: a TV's and an IR device's (#44, #42)
+
+A device with the `remote` capability opens a **Remote** page, from its
+card's button or the first row of its details page. There are two kinds:
+- **TV** (`remote.slint`, page 12): a fixed layout (D-pad, volume, channels),
+  apps, channel search, keyboard.
+- **IR blaster device** (`ir_remote.slint`, page 13, when `remote.learn` is
+  true): the **taught buttons** as a grid (3 columns on the touchscreen,
+  more on a monitor), **+ Teach a button** (name it, then press it on the
+  original remote), **Edit buttons** (Rename, Teach again, Delete with a
+  second tap). A red line explains when the blaster is offline or needs
+  pairing again. See [[IR-Blaster]].
+
+The card's Remote button needs the device switched **on** only if it has a
+`switch` (a TV's remote does nothing while it's off). An IR device has no
+on/off state the hub knows, so its button always works.
+
+**Secret fields in the wizard** (passwords, a blaster's pairing code) have a
+**Show / Hide** switch on the right of the field. They start hidden on every
+step.
+
 ### Early start and the welcome screen (#59)
 
 The service starts at the very beginning of boot (`DefaultDependencies=no`,
@@ -375,3 +396,20 @@ files since #38; without them, a stub is enough for type checking:
 mkdir -p /tmp/pc && printf 'Name: libudev\nDescription: stub\nVersion: 255\nLibs: -ludev\nCflags:\n' > /tmp/pc/libudev.pc
 PKG_CONFIG_PATH=/tmp/pc cargo check        # in linux_a7/ui_layer
 ```
+
+### Type-checking the UI on the PC
+
+The UI crate can't **link** on the PC (it needs the board's libinput and
+libudev), but `cargo check` only compiles. Stub `pkg-config` files are enough
+for that:
+
+```bash
+mkdir -p /tmp/fake-pc && for lib in libudev libinput; do
+  printf 'Name: %s\nDescription: stub\nVersion: 250\nLibs: -l%s\nCflags:\n' $lib ${lib#lib} > /tmp/fake-pc/$lib.pc
+done
+cd linux_a7/ui_layer && PKG_CONFIG_PATH=/tmp/fake-pc cargo check
+```
+
+It catches Slint and Rust errors in seconds, instead of a bitbake build.
+Together with `tools/ui_preview` (renders every page to PNG), most UI work
+can be checked before `make deploy-ui`.

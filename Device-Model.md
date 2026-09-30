@@ -49,7 +49,7 @@ device-specific code: `switch` → toggle, `dimmer` → level bar, `color` → s
 | `color` | `{"hex": "#FF8800"}` **or** `{"kelvin": 2700}` | exactly one; hex `#RRGGBB`; kelvin 1000–10000 | bulbs, LED strips |
 | `sensor` | `{"readings": {"temperature": {"value": 21.5, "unit": "°C"}}}` | names 1–32 chars, unit ≤ 16, finite value; **read-only** for clients | thermometers, Zigbee sensors |
 | `media` (#40, #44) | `{"volume": 12, "muted": false, "input": "TV", "inputs": [{"id": "TV", "label": "Live TV"}, {"id": "HDMI_1", "label": "HDMI 1"}], "app": {"id": "com.webos.app.livetv", "label": "Live TV"}, "channel": {"id": "…", "number": "5", "name": "Pro TV"}}` | volume 0–100; `input` ≤ 64 chars, `""` = none of the inputs (an app); `inputs`, `app` (what's on screen) and `channel` (only while watching TV) come from the device and are **ignored in commands** (send volume, muted, input). Apps and channels are *chosen* with actions (below). | TVs (power is `switch`) |
-| `remote` (#44) | `{"buttons": ["UP", "DOWN", "OK", …], "keyboard": true}` | **read-only**: the device says which buttons it has (names from the hub's list, the same for every brand: `UP DOWN LEFT RIGHT OK BACK HOME MENU EXIT INFO VOLUME_UP VOLUME_DOWN MUTE CHANNEL_UP CHANNEL_DOWN PLAY PAUSE STOP REWIND FAST_FORWARD 0–9 RED GREEN YELLOW BLUE`) and whether text can be typed into it. Buttons are *pressed* with actions. | TVs; the IR blaster (#42) later |
+| `remote` (#44) | `{"buttons": ["UP", "DOWN", "OK", …], "keyboard": true}` | **read-only**: the device says which buttons it has (names from the hub's list, the same for every brand: `UP DOWN LEFT RIGHT OK BACK HOME MENU EXIT INFO VOLUME_UP VOLUME_DOWN MUTE CHANNEL_UP CHANNEL_DOWN PLAY PAUSE STOP REWIND FAST_FORWARD 0–9 RED GREEN YELLOW BLUE`) and whether text can be typed into it. Buttons are *pressed* with actions. With `"learn": true` (#42) the buttons are **taught** and may have any name ("Power", "Brighter"; 1–24 characters, at most 100 buttons). | TVs; IR blaster devices (#42, `learn: true`) |
 
 `vacuum` (#45), `camera` (#43), `cover`, `climate`, `lock`, `energy` (#77)
 come with their devices. Adding a capability in `device.rs` takes a state struct, `impl
@@ -115,6 +115,9 @@ with a sentence). Virtual devices have none.
 | `remote` | `type` | `{"text": "stranger things"}` (1–256 chars): into the TV's active text field | `{}` |
 | `remote` | `delete` | `{"count": 1}` (1–256): characters before the cursor | `{}` |
 | `remote` | `submit` | – : the keyboard's Enter | `{}` |
+| `remote` | `learn` (#42, `learn: true` only) | `{"button": "Power", "timeout_s"?: 5-60}`: a new name adds a button, an existing one is taught again. Answers once the original remote's button was pressed | `{"code": {…}}` |
+| `remote` | `forget` (#42) | `{"button": "Power"}` | `{}` |
+| `remote` | `rename` (#42) | `{"button": "Power", "to": "On/Off"}` | `{}` |
 | `media` | `apps` | – | `{"apps": [{"id": "netflix", "label": "Netflix"}, …]}` |
 | `media` | `launch` | `{"app": "netflix"}` | `{}` |
 | `media` | `channels` | `{"query"?: "pro", "offset"?: 0, "limit"?: 100}` (limit ≤ 500) | `{"channels": [{"id","number","name"}, …], "total": 7}`: one page of the matching channels |

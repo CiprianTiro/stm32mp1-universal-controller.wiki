@@ -167,7 +167,7 @@ stick like Zigbee's could add it later).
 | Way | Covers | Issue |
 |---|---|---|
 | WiFi / LAN, local (P1–P3) | WLED ✅, LG TV ✅, Shelly, WiZ, Tasmota / ESPHome, Yeelight… | #40 ✅, #44 ✅, [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) |
-| **IR** (ESP32 blaster) | anything with an IR remote: TVs, AC / heat pumps (full state), heaters, fans, LED strips, audio; with or without the original remote (code finder) | [#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42) |
+| **IR** (ESP32 blaster) | anything with an IR remote: TVs, AC / heat pumps (full state), heaters, fans, LED strips, audio; with or without the original remote (code finder) | [#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42): learned buttons ✅ ([[IR-Blaster]]); code finder, AC: open |
 | **Zigbee** (USB coordinator) | thousands of cheap sensors, bulbs, plugs, switches, blinds | [#46](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/46) |
 | **Matter** (WiFi, then Thread) | every new certified device, any brand | [#79](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/79) |
 | Vendor accounts (P4 / P5) | Tapo camera, Roborock, EZVIZ, Tuya / Smart Life | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) (+ #43 camera, #45 vacuum) |

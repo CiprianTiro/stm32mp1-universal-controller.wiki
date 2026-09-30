@@ -513,5 +513,8 @@ hub device services [#72](https://github.com/CiprianTiro/stm32mp1-universal-cont
 Discovery+ [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73),
 vendor accounts [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74),
 complete P1 [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75),
-TV remote [#44](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/44).
+TV remote [#44](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/44),
+IR blaster [#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42)
+(`ir-blaster.json`: discover by mDNS → `code_from_device` pairing code →
+test; buttons taught afterwards on the remote screen, see [[IR-Blaster]]).
 See [[Device-Catalog]]'s coverage table.

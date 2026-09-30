@@ -39,7 +39,7 @@ Example: the device registry (#33) gets a checksum plus a fallback copy
 | 7 | **Local network** | Pairing with a code/QR shown on the hub screen, per-client keys (only hashes stored, revocable), `wss://` with pinned hub certificate, touchscreen on loopback only | ✅ #35, see [[Local-Security]] |
 | 8 | **Running system** | Services as unprivileged users, systemd sandboxing, nftables default-deny, SSH off in production, key-only root SSH in dev | ✅ #37, see [[Hardening]] (key-only SSH ✅ #8) |
 | 9 | **Code** | Rust (no buffer overflows / use-after-free), `cargo audit`/`cargo deny`, fuzzing of every parser of outside input | Rust ✅; audits ✅ #37 (`make audit`, [[Hardening]]); fuzzing #52 |
-| 10 | **Add-on devices** | ESP32: secure boot v2 + flash encryption, certificate issued by the hub at pairing, mutual TLS | #42 |
+| 10 | **Add-on devices** | ESP32: key made on the chip, pairing code proved by HMAC over both certificates, **mutual TLS pinned both ways**; secure boot v2 + flash encryption, signed OTA | mutual TLS + pairing ✅ #42 (see [[IR-Blaster]]); secure boot, flash encryption, OTA: #42 (open) |
 | 11 | **Process** | Threat model document, review checklist, findings tracked as issues | #52 |
 
 ## ⚠️ Irreversible step: closing the chip
