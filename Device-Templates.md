@@ -206,7 +206,8 @@ repeat that.
 | `code_from_device` | a field for a code the device shows, then the adapter's action | P3 (Sony / Android TV PIN) | `action`, `field` | ✅ |
 | `test` | "Testing the connection…", then on, or a plain-language error with "Try again" | all | – (the adapter's `probe`) | ✅ |
 | `vendor_login` | account login, one-time code, the account's devices | P4/P5 | `action`, `otp_action`, `list_action` | *later*, #74 |
-| `provision_softap`, `provision_ble`, `smartconfig` | putting a factory-fresh device on the home WiFi | onboarding | see #71 | *later*, #71 |
+| `provision_ble` | a hint and a countdown while the adapter's action sets the device's WiFi over Bluetooth (the IR blaster's also pairs it). Inputs named `wifi_*` are forgotten right after the step, and "Change settings" leaves out the fields of a way in that has this step | onboarding | `service_uuid`, `action`, `hint` | ✅ #42 ([[IR-Blaster]]) |
+| `provision_softap`, `smartconfig` | putting a factory-fresh device on the home WiFi | onboarding | see #71 | *later*, #71 |
 
 Templates using a *later* step type load fine but aren't offered in the
 wizard yet.

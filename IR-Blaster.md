@@ -9,27 +9,43 @@ them on the original remote.
 Wiring, parts and pinouts: [[IR-Blaster-Hardware]].
 Issue and checklist: [#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42).
 
-> **Status (2026-09-30):** phase 1 done and verified on the DK2. You can
-> add a blaster from the touchscreen, pair it with its code, teach buttons,
-> and press them. Still open from the checklist: see
-> [What's left](#whats-left).
+> **Status (2026-09-30):** phase 1 and **WiFi setup over Bluetooth** done
+> and verified on the DK2. A new blaster is set up from the touchscreen (WiFi
+> over Bluetooth, pairing, test), you teach it buttons and press them. Still
+> open from the checklist: see [What's left](#whats-left).
 
 ## 📱 Using it
 
-1. **Plug in the blaster** next to the device, and put it on the WiFi. For
-   now that's done once from its serial console: `wifi "Network" password`.
-   Bluetooth setup comes with #71.
-2. On the hub: **Add device → Other → IR remote device → Find it
-   automatically**, then pick "IR blaster xxxx".
-3. Enter the **pairing code**, e.g. `5MCN-WM19-04CH-Q2GT`. It's on the
-   blaster's label, or type `pairing` in its console. **Show** in the field
-   displays what you type; small letters are fine.
-4. The test runs; then name it after the device ("LED strip") and **Add**.
-5. Open the device → **Remote** → **+ Teach a button**: type a name
+1. **Plug in the blaster**, within a few metres of the hub. A new one (or
+   one whose BOOT button was held for 5 s) waits for setup over Bluetooth
+   as `PROV_IRB_xxxx`.
+2. On the hub: **Add device → Other → IR remote device → New blaster (set
+   up over Bluetooth)**.
+3. Enter the **pairing code**, e.g. `5MCN-WM19-04CH-Q2GT` (on the blaster's
+   label, or type `pairing` in its console), the **WiFi name** (the hub's
+   own is filled in; it must be **2.4 GHz**) and the **WiFi password**.
+   **Show** in a secret field displays what you type; small letters are fine.
+4. **"Setting up the blaster…"** (~20 s): the hub sends the WiFi over
+   Bluetooth, the blaster joins, and the hub pairs with it over the WiFi,
+   with the same code. If several blasters wait, the hub tries each: only
+   the right one accepts the code.
+5. The test runs; then name it after the device ("LED strip") and **Add**.
+
+   A blaster that's **already on the WiFi** (set on its console with
+   `wifi "Network" password`): **Already on the WiFi: find it** instead,
+   pick "IR blaster xxxx", enter the code.
+6. Open the device → **Remote** → **+ Teach a button**: type a name
    ("Power"), then press that button on the original remote, once and close
    to the blaster. "Learned "Power"" and the button appears.
-6. **Tap a button** to send it. **Edit buttons** has Rename, Teach again and
+7. **Tap a button** to send it. **Edit buttons** has Rename, Teach again and
    Delete.
+
+**Another WiFi** (new router, new password): hold the blaster's **BOOT
+button for 5 s** (or `wifi forget` on its console), then run **New blaster**
+again with the new network. The hub must be able to reach that network. For
+a blaster already added, the wizard ends with "already added as …": that's
+expected, it's the same blaster, and it comes back online with its buttons.
+A "Change WiFi" entry on the device page is planned ([What's left](#whats-left)).
 
 **One blaster per device, placed close to it.** IR is like shouting in a
 room: every device that sees the light and knows the code reacts. Many cheap
@@ -51,7 +67,8 @@ touchscreen / app ──ws──► backend_daemon ──mutual TLS, port 7443�
 | Protocol | `firmware_ir_blaster/PROTOCOL.md` | mDNS name, pairing, messages, code format: the reference for both sides |
 | Adapter | `backend_daemon/src/adapters/ir_blaster.rs` | wizard pairing + test, the device's connection task |
 | Codes store | `backend_daemon/src/ir_codes.rs` | which button sends which code, per device |
-| Template | `backend_daemon/templates/ir-blaster.json` | discover (mDNS) → pairing code → test |
+| Template | `backend_daemon/templates/ir-blaster.json` | **new:** code + WiFi → `provision_ble` → test; **on the WiFi:** discover (mDNS) → code → test |
+| WiFi over Bluetooth | `backend_daemon/src/adapters/esp_prov/` | Espressif's provisioning, client side: `srp.rs` (SRP6a), `pb.rs` (protobuf), `ble.rs` (bluer), `mod.rs` (session, WiFi, status) |
 | Remote capability | `device.rs`, `remote` with `learn: true` | taught button names; actions learn / forget / rename ([[Device-Model]]) |
 | Touchscreen | `ui_layer/ui/ir_remote.slint` (page 13) | the buttons grid, teaching, editing |
 | Test tools | `firmware_ir_blaster/tools/hub_sim.py`, `cargo test ir_blaster::tests::live` | play the hub from a PC; the hub's code against a real blaster |
@@ -79,6 +96,7 @@ signed OTA, mDNS, BLE provisioning.
 | `ir_service.c` | one owner of the IR hardware: one send at a time, **echo** detection (our own LEDs heard by our receiver are never taken as a remote press), noise filter |
 | `identity.c` | key, certificate, pairing code, the paired hub (NVS) |
 | `wifi.c` | joins the network, reconnects with back-off |
+| `provision.c` | WiFi setup over Bluetooth (Espressif `network_provisioning`, security 2); the BOOT button (5 s = forget WiFi) |
 | `hub_link.c` | mDNS, TLS server, pairing, requests, "heard" events |
 | `code_json.c` | codes ↔ JSON (`nec` or `raw`) |
 
@@ -113,6 +131,7 @@ Changing the layout later would need a full erase.
 | Pairing | Both sides compute HMAC-SHA256 with the code as key, over **both certificates' fingerprints as seen in this TLS connection** ([PROTOCOL.md](https://github.com/CiprianTiro/stm32mp1-universal-controller/blob/main/firmware_ir_blaster/PROTOCOL.md)). The code is never sent. A machine in the middle has different certificates, so its proofs can't match. 5 wrong codes lock pairing until the blaster restarts |
 | Refusals | Unpaired: only `hello`/`pair` answered. Paired: a hub with another certificate is cut off right after the handshake. Verified on the bench |
 | On the hub | The pairing code is a **secret** (hub-only file, never to clients or the cloud); the pinned fingerprint is plain config |
+| WiFi over Bluetooth | Espressif's **security 2**: SRP6a (3072-bit, SHA-512) with user `wifiprov` and the **pairing code** as password, then AES-256-GCM with a counting nonce. The code isn't sent; a listener learns nothing, an impostor gets one guess per attempt. Verified: a wrong code is refused by the blaster's proof check (`Failed to authenticate client proof`), the right one works right after it. The **WiFi password is not stored on the hub**: the wizard forgets all `wifi_*` values once the blaster has them, and "Change settings" never shows them. The blaster doesn't log it either |
 
 **Different from the checklist's wording:** it says "the hub issues the ESP32
 its own certificate/key". Instead the blaster makes its key itself and both
@@ -138,8 +157,22 @@ never leaves the chip. **Still open:** secure boot v2 and flash encryption
   It pairs, runs the test step, starts a device task, learns (press a button
   when asked), presses it, renames it, presses again 3 s later, forgets it,
   and unpairs.
+- **WiFi over Bluetooth:**
+  - SRP6a: a test vector made with **Espressif's own Python client** from
+    fixed inputs; the Rust client matches it byte for byte (`srp.rs`). The
+    protobuf bytes are checked against Espressif's generated Python classes.
+  - The whole exchange against a **simulated ESP32** (`esp_prov/mod.rs`):
+    right code, wrong code, wrong WiFi password, network not found, no
+    answer.
+  - Espressif's tool from a PC, for the firmware alone:
+    `IDF_PATH=~/esp/esp-idf python managed_components/espressif__network_provisioning/tool/esp_prov/esp_prov.py --transport ble --service_name PROV_IRB_xxxx --sec_ver 2 --sec2_username wifiprov --sec2_pwd CODE --ssid NAME --passphrase PASS`
+    (a venv with `bleak protobuf cryptography`).
+  - The **hub's Bluetooth code against a real blaster** (after `wifi forget`):
+    `IRB_CODE=… WIFI_SSID=… WIFI_PASS=… cargo test esp_prov::ble::tests::live -- --ignored --nocapture`
+    → ~16 s from scan to "connected".
 - **Screens:** `tools/ui_preview` renders the IR remote page's views
-  (`ir-remote*`, `ir-edit`, `ir-name`, `ir-waiting`, `wizard-code*`).
+  (`ir-remote*`, `ir-edit`, `ir-name`, `ir-waiting`, `wizard-code*`,
+  `wizard-provision`).
 
 Measured: a send over WiFi is confirmed in **~108 ms** (the IR frame itself is
 ~100 ms). Range with two LEDs at ~65 mA: **1–2 m** to a small projector,
@@ -157,11 +190,18 @@ more to the LED strip.
 | Build: `mbedtls_md_hmac` undeclared | Private in Mbed TLS 4 (PSA-based) | `psa_mac_compute` |
 | App 965 KB in a 1 MB slot | WiFi + TLS | the 4 MB slots above |
 | Remote button greyed out | The card enabled it only when the device is "on"; an IR device has no on/off state | enabled without a switch; Remote row on the details page |
+| Bluetooth setup: "no service" after a failed attempt | **BlueZ caches a device's services**; after an interrupted session the cached copy was empty | `ble.rs`: on a missing service, remove the device from BlueZ and scan again (by hand: `bluetoothctl remove <mac>`) |
+| Chip halts with Bluetooth + WiFi | Sharing the radio needs WiFi power saving; ESP-IDF stops the chip if it's off while Bluetooth runs | "no power saving" only after Bluetooth setup ended |
+| A test expected the wrong bytes | A nested protobuf length counted by hand (8 instead of 9) | expected bytes taken from Espressif's Python classes, not written by hand |
 
 ## What's left
 
 From #42's checklist, in the planned order:
-1. WiFi setup over **Bluetooth** (#71) instead of the console.
+1. ~~WiFi setup over **Bluetooth** instead of the console~~ ✅ (2026-09-30).
+   Follow-up: **"Change WiFi"** on an added blaster's details page: only the
+   Bluetooth part, keeping the device and its buttons (today: BOOT 5 s +
+   the New blaster wizard, which ends with "already added"). Later: a label
+   with the pairing code as text + QR code.
 2. **Code library** (Flipper IRDB) and the **code finder** for lost remotes.
 3. **AC / heat pump** full-state protocols → `climate` (needs #77).
 4. **Original remote updates the hub**: the blaster already sends `heard`
