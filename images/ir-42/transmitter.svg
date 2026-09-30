@@ -12,25 +12,31 @@ text{font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;font-size
 </style><rect width="100%%" height="100%%" fill="#ffffff"/>
         <!-- 5V rail -->
         <path class="v5" d="M40 50 H640"/>
-        <text x="40" y="38" class="lbl t5">5V pin</text>
+        <text x="40" y="38" class="lbl t5">5Vin pin (IN-OUT bridged)</text>
 
-        <!-- R1 -->
-        <path class="w" d="M320 50 V80"/>
-        <rect class="res" x="306" y="80" width="28" height="60" rx="3"/>
-        <text x="345" y="104" class="lbl">R1 100Ω</text>
-        <text x="345" y="122" class="sm">(47Ω later, for range)</text>
-        <path class="w" d="M320 140 V165"/>
+        <!-- R1: two 47 ohm in parallel -->
+        <path class="w" d="M320 50 V64"/>
+        <rect class="res" x="306" y="64" width="28" height="44" rx="3"/>
+        <text x="345" y="82" class="lbl">R1 2 × 47Ω side by side</text>
+        <text x="345" y="100" class="sm">(in parallel ≈ 23Ω)</text>
+        <path class="w" d="M320 108 V120"/>
 
-        <!-- LED: anode top, cathode bottom -->
-        <polygon class="body" points="298,165 342,165 320,200"/>
-        <path class="w" d="M298 200 H342"/>
-        <path class="w" d="M320 200 V238"/>
-                <text x="345" y="178" class="lbl">IR LED</text>
-        <text x="345" y="196" class="sm">+ long leg on top</text>
-        <text x="345" y="212" class="sm">− flat side toward Q1</text>
+        <!-- LED1 + LED2 in series: anode top, cathode bottom -->
+        <polygon class="body" points="302,120 338,120 320,146"/>
+        <path class="w" d="M302 146 H338"/>
+        <path class="w" d="M320 146 V162"/>
+        <polygon class="body" points="302,162 338,162 320,188"/>
+        <path class="w" d="M302 188 H338"/>
+        <path class="w" d="M320 188 V238"/>
+        <text x="345" y="138" class="lbl">IR LED 1</text>
+        <text x="345" y="180" class="lbl">IR LED 2</text>
+        <text x="425" y="138" class="sm">long leg (+) up,</text>
+        <text x="425" y="156" class="sm">short (−) down</text>
+        <text x="425" y="180" class="sm">both point the</text>
+        <text x="425" y="198" class="sm">same way</text>
         <!-- IR arrows -->
-        <path class="ir" d="M285 172 L262 160 M268 158 L262 160 L266 166"/>
-        <path class="ir" d="M285 188 L262 176 M268 174 L262 176 L266 182"/>
+        <path class="ir" d="M290 128 L268 118 M274 116 L268 118 L272 124"/>
+        <path class="ir" d="M290 170 L268 160 M274 158 L268 160 L272 166"/>
 
         <!-- Q1 NPN -->
         <circle cx="310" cy="270" r="30" class="body" style="fill:none"/>

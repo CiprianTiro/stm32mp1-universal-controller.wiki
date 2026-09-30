@@ -2,23 +2,25 @@
 
 Breadboard circuit for the ESP32-S3 IR blaster add-on
 ([#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42)):
-an IR LED to **send** codes and a 38 kHz IR receiver to **learn** them from an
-original remote. An optional temperature/humidity sensor can be added later.
+two IR LEDs to **send** codes and a 38 kHz IR receiver to **learn** them from
+an original remote. An optional temperature/humidity sensor can be added later.
 
-> **Status:** breadboard design, not yet verified on hardware. Receiver pinout
-> confirmed from the seller's datasheet (OUT–GND–VCC). Transistor pinout assumed
-> E–B–C (no datasheet from the seller); see [Which leg is which](#4-which-leg-is-which).
+> **Status (2026-09-30): verified on hardware.** Sends NEC codes to an IR LED
+> strip and a small NEC projector (~2 m range), and receives/decodes the
+> original remotes. Firmware: `firmware_ir_blaster/` (see its README).
+> Two board facts cost the most time; read [Board notes](#5-board-notes-yd-esp32-s3)
+> before building.
 
-**Build the circuit with USB unplugged.**
+**Build the circuit with USB unplugged. Connect the board through its COM port.**
 
 ## Parts
 
 | Ref | Part | Value / type | Notes |
 |---|---|---|---|
 | — | ESP32-S3 dev board | N16R8 (16 MB flash, 8 MB octal PSRAM) | two bought: one open for development, one to install |
-| D1 | IR LED | 940 nm, 5 mm | generic, owned; TSAL6400 later if range isn't enough |
+| D1, D2 | IR LED ×2 | 940 nm, 5 mm, in series | generic, owned (the clear ones); TSAL6400 later for more range |
 | Q1 | NPN transistor | 2N2222 (TO-92) | switches the LED current |
-| R1 | resistor | **100 Ω** now, 47 Ω later | LED current limit |
+| R1 | resistor ×2 | 2 × 47 Ω in parallel (≈ 23 Ω) | LED current limit |
 | R2 | resistor | 1 kΩ | base resistor |
 | R3 | resistor | 10 kΩ | base pull-down |
 | C1 | electrolytic capacitor | 100 µF / 50 V | **polarised** |
@@ -30,37 +32,48 @@ original remote. An optional temperature/humidity sensor can be added later.
 Colours in the drawings: **red** = 5V, **orange** = 3.3V, **blue** = GND,
 **green** = signal to/from the ESP32, **black** = wire between parts.
 
-## 1. Transmitter: IR LED on GPIO4
+## 1. Transmitter: two IR LEDs on GPIO4
 
 ![Transmitter schematic](images/ir-42/transmitter.svg)
 
-1. **Current path:** 5V → R1 → LED (+ to −) → Q1 collector → Q1 emitter →
-   GND. The LED lights only while Q1 is switched on.
-2. **GPIO4 → R2 → Q1 base** switches Q1. GPIO4 HIGH = LED on, LOW = LED off.
+1. **Current path:** 5Vin → R1 → LED 1 → LED 2 → Q1 collector → Q1 emitter →
+   GND. The LEDs light only while Q1 is switched on. The same current flows
+   through both, so two LEDs in series give **twice the light for free**.
+2. **GPIO4 → R2 → Q1 base** switches Q1. GPIO4 HIGH = LEDs on, LOW = off.
    The firmware (RMT peripheral) toggles it 38,000 times a second, the carrier
-   the TV's receiver listens for.
-3. **Why a transistor:** a GPIO gives 3.3 V and only a few tens of mA. The LED
-   needs 30–70 mA pulses, so the GPIO only switches Q1 and the current comes
-   from the **5V pin** (USB power). It doesn't go through the board's 3.3 V
-   regulator, so the pulses don't disturb the ESP32's supply.
-4. **R1** limits the LED current:
+   the receiver listens for.
+3. **Why a transistor:** a GPIO gives 3.3 V and only a few tens of mA, and
+   switching the LED current through the 3.3 V regulator would disturb the
+   ESP32's supply. The GPIO only switches Q1; the current comes from USB via
+   the **5Vin pin**, which needs the **IN-OUT bridge** (see Board notes).
+4. **R1** limits the LED current. Under load the 5Vin pin gives ~4.4 V:
 
    ```
-   I = (5 V − LED ≈1.4 V − Q1 ≈0.2 V) / R1
-     100 Ω → ≈34 mA   safe even if a bug leaves the LED on (R1 ≈0.12 W)
-      47 Ω → ≈69 mA   more range, fine for pulses; stuck-on ≈0.22 W, too close to a 0.25 W resistor
+   I = (4.4 V − 2 × LED ≈1.35 V − Q1 ≈0.1 V) / 23 Ω ≈ 65 mA   (through both LEDs)
    ```
 
-   Start with 100 Ω. Switch to 47 Ω once the firmware is checked.
+   Measured: LED 1's long leg reads **4.6 V off, 2.9 V on**. Fine for pulses.
+   Don't hold the LEDs on for long: `ledtest` for 2–3 s only.
 5. **R2 (1 kΩ)** limits the base current to (3.3 − 0.7) / 1000 ≈ 2.6 mA. The
-   2N2222 has a gain of at least ~75 here, so 69 mA needs only ~1 mA. 2.6 mA
-   is about 3× that, so Q1 switches fully on (saturates) and stays cool. 38 kHz
-   is slow for this transistor.
-6. **R3 (10 kΩ, base to GND)** keeps the LED off while the ESP32 boots or is
-   being flashed, when GPIO4 isn't set up yet and floats. It takes only
-   ~0.07 mA from the base current.
+   2N2222 has a gain of at least ~75 here, so 65 mA needs only ~1 mA. 2.6 mA
+   is about 3× that, so Q1 switches fully on (measured ~0.1 V across it).
+6. **R3 (10 kΩ, base to GND)** keeps the LEDs off while the ESP32 boots or is
+   being flashed, when GPIO4 isn't set up yet and floats.
 7. **C1 (100 µF)** stores charge for the LED pulses so they don't dip the USB
-   supply. Polarised: **+ (long leg) to 5V, striped side (−) to GND.**
+   supply. Polarised: **+ (long leg) to 5Vin, striped side (−) to GND.**
+
+### Range steps measured (NEC projector, which is less sensitive than the LED strip)
+
+| Setup | Range |
+|---|---|
+| 1 LED, 3V3, 47 Ω (~40 mA) | works, but only close (not measured) |
+| 1 LED, 5Vin, 47 Ω (~63 mA) | 50–60 cm |
+| 2 LEDs, 5Vin, 2 × 47 Ω (~65 mA) | 1–2 m |
+
+(The IR LED strip reacts from further: >1 m already with one LED.)
+
+Next for more range: TSAL6400 LEDs (narrow, intense beam) with higher pulse
+current sized from their datasheet.
 
 ## 2. Receiver: CHQ1838 on GPIO5
 
@@ -83,12 +96,13 @@ Colours in the drawings: **red** = 5V, **orange** = 3.3V, **blue** = GND,
 
 | From | Through | To |
 |---|---|---|
-| `5V` pin | R1 100 Ω | IR LED + (long leg) |
-| IR LED − (flat side) | wire | Q1 collector |
+| `5Vin` pin | R1 2 × 47 Ω in parallel | IR LED 1 + (long leg) |
+| IR LED 1 − (short leg) | — | IR LED 2 + (long leg) |
+| IR LED 2 − (short leg) | wire | Q1 collector |
 | Q1 emitter | wire | `GND` |
 | `GPIO4` | R2 1 kΩ | Q1 base (middle leg) |
 | Q1 base | R3 10 kΩ | `GND` |
-| C1 + (long leg) | — | `5V` |
+| C1 + (long leg) | — | `5Vin` |
 | C1 − (striped side) | — | `GND` |
 | `3V3` pin | R4 100 Ω | CHQ1838 VCC |
 | CHQ1838 VCC | C2 100 nF | `GND` |
@@ -120,28 +134,48 @@ along the header.
 
 | Part | How to tell |
 |---|---|
-| **IR LED** | Long leg = **+** (to R1). Short leg and the flat edge of the rim = **−** (to Q1). |
-| **2N2222** | Flat face toward you, legs down. The **middle leg is always the base**. Optimus's `2N2222 331` has no datasheet; we use **E – B – C**, the most common order for generic parts. The outer two depend on the maker: `PN2222A` (Fairchild/onsemi) = **E B C**, `P2N2222A` (onsemi) = **C B E**, unbranded `2N2222` comes both ways. Read the marking and check the seller's datasheet. If E and C end up swapped nothing is damaged at 5 V; the LED is just very weak. To check: temporarily feed the base through 10 kΩ from 3V3 (no pull-down). Correct way round, ~3–3.5 V across R1; reversed, under ~0.5 V. |
+| **IR LED** | Long leg = **+** (toward R1). Short leg and the flat edge of the rim = **−** (toward Q1). |
+| **2N2222** | Flat face toward you, legs down: **E – B – C**, confirmed on hardware for Optimus's `2N2222 331` (only ~0.1 V across it when on). The **middle leg is always the base**. The outer two depend on the maker: `PN2222A` (Fairchild/onsemi) = **E B C**, `P2N2222A` (onsemi) = **C B E**, unbranded `2N2222` comes both ways. Read the marking and check the seller's datasheet. If E and C end up swapped nothing is damaged at 5 V; the LED is just very weak. To check: temporarily feed the base through 10 kΩ from 3V3 (no pull-down). Correct way round, ~3–3.5 V across R1; reversed, under ~0.5 V. |
 | **CHQ1838** | Lens toward you, legs down: **OUT – GND – VCC**, confirmed from the [Optimus datasheet](https://www.optimusdigital.ro/ro/index.php?controller=attachment&id_attachment=4) ("TL1838", drawing marked CHQ 1838). The GND–OUT–VCC drawing on the product page is only a block diagram. Its example powers the receiver from 5V, which is fine for an Arduino but **not for the ESP32**: use 3V3. |
-| **100 µF** | Striped side = **−** (to GND), long leg = **+** (to 5V). Reversed, it can bulge or pop. |
+| **100 µF** | Striped side = **−** (to GND), long leg = **+** (to 5Vin). Reversed, it can bulge or pop. |
 
 **IR LED vs photodiode:** a 940 nm photodiode looks almost the same as an IR
-LED. To tell them apart:
-- Multimeter in diode mode, red probe on the long leg: an IR LED reads about
-  **1.0–1.3 V**.
-- Or connect it from 3V3 through 100 Ω to GND and look at it through a phone's
-  **front** camera, which usually has no IR filter. An IR LED shows a faint
-  purple glow; a photodiode shows nothing.
+LED, and colour isn't a reliable hint. The sure test: `3V3` → 100 Ω → part
+(long leg first) → `GND`, then measure across the part. An IR LED reads about
+**1.2–1.3 V** (20 mA flows); a silicon photodiode ~0.6–0.7 V. A phone's front
+camera usually also shows the IR LED's purple glow.
 
-## 5. Before plugging in USB
+## 5. Board notes (YD-ESP32-S3)
 
-- [ ] Transistor placed E–B–C (optionally checked with the 10 kΩ test above).
+The N16R8 boards are the **YD-ESP32-S3** layout (a copy of Espressif's
+DevKitC-1 with two USB-C ports). Two things about it:
+
+1. **Use the COM port**, not the one marked USB. COM goes through a CH343
+   USB-serial chip (`/dev/ttyACM0`, ID `1a86:55d3`); flashing resets the chip
+   by itself, and the firmware's `ir>` console runs there. (The native USB
+   port also works for flashing, but the first time needs BOOT+RST by hand.)
+2. **The `5Vin` pin is an input unless the `IN-OUT` pads are bridged.** The
+   pads sit on the right edge between pins 11 and 10, labelled `IN-OUT`.
+   Unbridged, a diode lets power only *into* the board: a multimeter still
+   reads ~4.4 V on the pin (a tiny leak is enough for the meter), but it
+   collapses below 1 V under any real load. That's what made the first tests
+   fail: LEDs barely lit, and a capacitor on the pin pulled it to 1 V.
+   Bridged with a drop of solder, the pin gives USB 5 V: 4.63 V idle, 4.4 V
+   with the LEDs on.
+   ⚠️ After bridging, **never feed an outside 5 V into `5Vin` while USB is
+   plugged in**; the two supplies would push power into each other.
+
+## 6. Before plugging in USB
+
+- [ ] `IN-OUT` pads bridged (section 5).
+- [ ] Transistor placed E–B–C, flat face toward you.
 - [ ] CHQ1838 placed OUT–GND–VCC, lens toward you.
-- [ ] The 5 mm part is an IR LED, not the photodiode.
+- [ ] Both 5 mm parts are IR LEDs (about 1.2–1.3 V at 20 mA), long legs toward 5Vin.
 - [ ] Receiver VCC goes to **3V3**, not 5V.
 - [ ] C1's stripe goes to GND.
-- [ ] Multimeter: `5V`→`GND` and `3V3`→`GND` are not 0 Ω (no short).
+- [ ] Multimeter beeper: `5Vin`↔`GND` and `3V3`↔`GND` don't beep (no short).
 - [ ] Every GND (board, Q1 emitter, R3, C1, C2, receiver) meets on one rail.
+- [ ] After power-up: `ledtest 3` keeps `5Vin` at ~4.4 V; LED 1's long leg reads ~2.9 V.
 
 **Breadboard tip:** a DevKitC-sized ESP32-S3 is wide and covers almost all the
 holes of an 830 breadboard. Placing it across the gap between two breadboards
