@@ -202,7 +202,7 @@ From #42's checklist, in the planned order:
    Bluetooth part, keeping the device and its buttons (today: BOOT 5 s +
    the New blaster wizard, which ends with "already added"). Later: a label
    with the pairing code as text + QR code.
-2. **Code library** (Flipper IRDB) and the **code finder** for lost remotes.
+2. **Code library** (Flipper IRDB) and the **code finder** for lost remotes: its own issue, [#82](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/82).
 3. **AC / heat pump** full-state protocols → `climate` (needs #77).
 4. **Original remote updates the hub**: the blaster already sends `heard`
    events; the hub only logs them.
