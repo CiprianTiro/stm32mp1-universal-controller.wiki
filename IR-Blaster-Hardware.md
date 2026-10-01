@@ -183,6 +183,10 @@ leaves free holes on both sides.
 
 ## 7. Soldered version: the IR add-on board (perfboard)
 
+> **Status (2026-10-01): built and verified.** Soldered from this layout
+> and [BUILD.md](https://github.com/CiprianTiro/stm32mp1-universal-controller/blob/main/firmware_ir_blaster/hardware/BUILD.md); all checks passed and the blaster sends and
+> receives as on the breadboard.
+
 The same circuit as above, soldered on a **2 x 8 cm perfboard**: 6 x 28
 holes, a separate copper ring per hole, the long side lettered A..Z then
 A' B' (the print starts again at A and B), the short side numbered 01..06.
