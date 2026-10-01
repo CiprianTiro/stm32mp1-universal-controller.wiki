@@ -206,7 +206,7 @@ in #41.
 | – | M4 LED (built in) | #40 reference (built-in hardware): ✅ on the adapter interface |
 | – | ESP32-CAM boards | camera work (#43) |
 | P6 | *(to order: Tapo P110M; for Thread a USB Thread radio + a Thread device)* | Matter, #79 |
-| IR | ESP32-S3 N16R8 ×2, CHQ1838 receiver, 2N2222, GY-SHT21, IR LEDs (owned); wiring: [[IR-Blaster-Hardware]] | #42 |
+| IR | ESP32-S3 N16R8 ×2, CHQ1838 receiver, 2N2222, IR LEDs (owned); wiring + soldered add-on board: [[IR-Blaster-Hardware]] | #42 |
 | P1 | *(to order)* WiZ colour bulb, Shelly Plug S Gen3, ESP32-C3 + SHT31 (Tasmota); optional Yeelight | #75 |
 | Zigbee | *(to order)* SONOFF ZBDongle-E, SNZB-02D sensor, IKEA TRÅDFRI colour bulb, metering plug | #46 |
 | Thread | *(to order)* nRF52840 Dongle, Aqara W100 / Eve Weather | #79 |

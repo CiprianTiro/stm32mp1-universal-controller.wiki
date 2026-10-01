@@ -7,7 +7,8 @@ The repo copy is the source of truth: [`firmware_ir_blaster/hardware/`](https://
 Breadboard circuit for the ESP32-S3 IR blaster add-on
 ([#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42)):
 two IR LEDs to **send** codes and a 38 kHz IR receiver to **learn** them from
-an original remote. An optional temperature/humidity sensor can be added later.
+an original remote. IR only: a temperature sensor belongs on its own module
+(#86), away from the ESP32's warmth.
 
 > **Status (2026-10-01): verified on hardware.** Sends NEC codes to an LG TV,
 > an IR LED strip and a small NEC projector (~2 m range), and receives/decodes the
@@ -31,7 +32,6 @@ an original remote. An optional temperature/humidity sensor can be added later.
 | U1 | IR receiver | CHQ1838 (38 kHz, VS1838B class) | active-low output |
 | R4 | resistor | 100 Ω | receiver supply filter |
 | C2 | ceramic capacitor | 100 nF | receiver supply filter, no polarity |
-| U2 | GY-SHT21 module | I²C temperature/humidity | **optional**, not supported yet (#86) |
 
 Colours in the drawings: **red** = 5V, **orange** = 3.3V, **blue** = GND,
 **green** = signal to/from the ESP32, **black** = wire between parts.
@@ -112,10 +112,6 @@ current sized from their datasheet.
 | CHQ1838 VCC | C2 100 nF | `GND` |
 | CHQ1838 GND | wire | `GND` |
 | CHQ1838 OUT | wire | `GPIO5` |
-| GY-SHT21 VIN / GND / SDA / SCL *(optional, later)* | wires | `3V3` / `GND` / `GPIO8` / `GPIO9` |
-
-**The SHT21 goes on 3V3 too.** Some GY-21 modules pull SDA/SCL up to their VIN
-pin; on 5V that would put 5 V on the ESP32's pins.
 
 ### Why these GPIOs
 
@@ -128,8 +124,8 @@ On the N16R8 board these pins are **off-limits**:
 | GPIO 19, 20 | USB |
 | GPIO 43, 44 | serial console (UART0) |
 
-GPIO 4, 5, 8 and 9 have no special function. Use the pins **printed** `4`,
-`5`, `8`, `9` on the board (sometimes `IO4` / `GPIO4`). Don't count positions
+GPIO 4 and 5 have no special function. Use the pins **printed** `4` and
+`5` on the board (sometimes `IO4` / `GPIO4`). Don't count positions
 along the header.
 
 ## 4. Which leg is which
@@ -184,6 +180,45 @@ DevKitC-1 with two USB-C ports). Two things about it:
 **Breadboard tip:** a DevKitC-sized ESP32-S3 is wide and covers almost all the
 holes of an 830 breadboard. Placing it across the gap between two breadboards
 leaves free holes on both sides.
+
+## 7. Soldered version: the IR add-on board (perfboard)
+
+The same circuit as above, soldered on a **6 x 28 hole perfboard** (2 x 8
+cm, a separate copper ring per hole). The ESP32 dev board doesn't fit on it
+(its pin rows are 10 holes apart), so the perfboard is an **add-on board**
+joined to the ESP32 by 5 wires: either part can be replaced alone.
+
+![Perfboard layout, part side and copper side](images/ir-42/perfboard.svg)
+
+The drawing is made by [`tools/perfboard.py`](https://github.com/CiprianTiro/stm32mp1-universal-controller/blob/main/firmware_ir_blaster/hardware/tools/perfboard.py), which also **checks** it: it
+follows every solder bridge, the GND line and the jumpers, and confirms
+each of the 10 nets joins exactly the legs the circuit says. Change the
+layout there, never by hand in the SVG.
+
+- **IR LEDs** at row 1, bent 90 degrees so they point out over that edge
+  (toward the device). **Receiver** at row 28, lens out of the other edge
+  (toward the room, where the original remote is pressed).
+- **Resistors standing**: the body over one hole, the other leg bent back
+  down into the neighbouring hole (R1a: body over A2, leg into A3).
+- **Solder bridges** join neighbouring holes on the copper side; a short
+  cut-off leg laid across the two holes is easier than a blob of solder.
+- **The GND line** is a bare wire (a cut-off LED or resistor leg) along
+  column F on the copper side, soldered at every hole from F3 to F26.
+- **Two insulated wires** on the part side (B5-F5, D26-F26) join the
+  places the GND line can't reach.
+- **Rows 8-23 are free**: nothing else goes on this board (IR only; a
+  temperature sensor is its own module, #86).
+- **Wires to the ESP32:** A5 = 5Vin, D6 = GPIO4, F7 = GND, E24 = 3V3,
+  C27 = GPIO5. Jumper wires with a female end (cut off the other end and
+  solder it here) fit the dev board's pins.
+
+**Before the first power-up**, with the multimeter's beeper (board not
+connected): every pair in the "Every connection" table beeps; 5Vin-GND,
+3V3-GND and 5Vin-3V3 do **not** beep. Across each resistor read its
+value on the ohm range instead of beeping: A2-A3 about **23 ohm** (the two
+47 ohm in parallel; many meters beep below ~50 ohm, that's fine here),
+E4-F4 10 k, D5-E5 1 k, E25-E26 100 ohm. A4-B4 (C1) and D27-E27 (C2) must
+not stay at a low value (a capacitor reads rising, then open).
 
 ## Related
 

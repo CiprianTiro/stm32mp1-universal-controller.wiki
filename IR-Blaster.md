@@ -285,7 +285,7 @@ more to the LED strip.
    `heard` events; the hub only logs them.
 4. [#85](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/85) LED strips: on/off/colour mapped onto `switch`/`color`; the
    WLED alternative documented.
-5. [#86](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/86) Optional **temperature sensor** (SHT21 on GPIO8/9).
+5. [#86](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/86) ~~Optional temperature sensor on the blaster~~: **decided 2026-10-01: the blaster is IR only**; a temperature/humidity sensor becomes its own ESP32 module (the blaster's always-on WiFi warms it and its case by several degrees).
 6. [#87](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/87) **Signed OTA** from the hub; **secure boot v2 + flash encryption**.
 7. [#88](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/88) **"Change WiFi"** on an added blaster's details page (only the
    Bluetooth part, keeping the device and its buttons). Later: a label with
