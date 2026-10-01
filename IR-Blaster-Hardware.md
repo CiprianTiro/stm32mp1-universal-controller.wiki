@@ -183,42 +183,35 @@ leaves free holes on both sides.
 
 ## 7. Soldered version: the IR add-on board (perfboard)
 
-The same circuit as above, soldered on a **6 x 28 hole perfboard** (2 x 8
-cm, a separate copper ring per hole). The ESP32 dev board doesn't fit on it
-(its pin rows are 10 holes apart), so the perfboard is an **add-on board**
-joined to the ESP32 by 5 wires: either part can be replaced alone.
+The same circuit as above, soldered on a **2 x 8 cm perfboard**: 6 x 28
+holes, a separate copper ring per hole, the long side lettered A..Z then
+A' B' (the print starts again at A and B), the short side numbered 01..06.
+The ESP32 dev board doesn't fit on it (its pin rows are 10 holes apart), so
+the perfboard is an **add-on board** joined to the ESP32 by 5 wires: either
+part can be replaced alone. **IR only**: a temperature sensor is its own
+module (#86), away from the ESP32's warmth.
+
+**Building it, step by step with checkboxes: [BUILD.md](https://github.com/CiprianTiro/stm32mp1-universal-controller/blob/main/firmware_ir_blaster/hardware/BUILD.md).**
 
 ![Perfboard layout, part side and copper side](images/ir-42/perfboard.svg)
 
-The drawing is made by [`tools/perfboard.py`](https://github.com/CiprianTiro/stm32mp1-universal-controller/blob/main/firmware_ir_blaster/hardware/tools/perfboard.py), which also **checks** it: it
-follows every solder bridge, the GND line and the jumpers, and confirms
-each of the 10 nets joins exactly the legs the circuit says. Change the
-layout there, never by hand in the SVG.
+- **IR LEDs** out of the **A end** (toward the device), the **receiver's
+  lens** out of the **B' end** (toward the room, where the original remote
+  is pressed).
+- **Resistors standing**, the body over one hole, the other leg folded back
+  into the neighbouring hole.
+- **18 solder bridges** between neighbouring holes on the copper side, a
+  **GND line** (bare wire) along the 06 holes from C06 to Z06, and **two
+  insulated links** on the part side (E02-E06, Z04-Z06).
+- **Wires to the ESP32:** E01 = 5Vin, F04 = GPIO4, G06 = GND, X05 = 3V3,
+  A'03 = GPIO5.
+- Letters H to W are free, apart from the GND line along their 06 holes.
 
-- **IR LEDs** at row 1, bent 90 degrees so they point out over that edge
-  (toward the device). **Receiver** at row 28, lens out of the other edge
-  (toward the room, where the original remote is pressed).
-- **Resistors standing**: the body over one hole, the other leg bent back
-  down into the neighbouring hole (R1a: body over A2, leg into A3).
-- **Solder bridges** join neighbouring holes on the copper side; a short
-  cut-off leg laid across the two holes is easier than a blob of solder.
-- **The GND line** is a bare wire (a cut-off LED or resistor leg) along
-  column F on the copper side, soldered at every hole from F3 to F26.
-- **Two insulated wires** on the part side (B5-F5, D26-F26) join the
-  places the GND line can't reach.
-- **Rows 8-23 are free**: nothing else goes on this board (IR only; a
-  temperature sensor is its own module, #86).
-- **Wires to the ESP32:** A5 = 5Vin, D6 = GPIO4, F7 = GND, E24 = 3V3,
-  C27 = GPIO5. Jumper wires with a female end (cut off the other end and
-  solder it here) fit the dev board's pins.
-
-**Before the first power-up**, with the multimeter's beeper (board not
-connected): every pair in the "Every connection" table beeps; 5Vin-GND,
-3V3-GND and 5Vin-3V3 do **not** beep. Across each resistor read its
-value on the ohm range instead of beeping: A2-A3 about **23 ohm** (the two
-47 ohm in parallel; many meters beep below ~50 ohm, that's fine here),
-E4-F4 10 k, D5-E5 1 k, E25-E26 100 ohm. A4-B4 (C1) and D27-E27 (C2) must
-not stay at a low value (a capacitor reads rising, then open).
+The drawing and the hole names come from [`tools/perfboard.py`](https://github.com/CiprianTiro/stm32mp1-universal-controller/blob/main/firmware_ir_blaster/hardware/tools/perfboard.py), which also
+**checks** the layout: it follows every bridge, the GND line and the links,
+and confirms each of the 10 nets joins exactly the legs the circuit says.
+Change the layout there (and `python3 tools/perfboard.py --list` prints
+every hole in printed names), never by hand in the SVG.
 
 ## Related
 
