@@ -198,14 +198,12 @@ module (#86), away from the ESP32's warmth.
 - **IR LEDs** out of the **A end** (toward the device), the **receiver's
   lens** out of the **B' end** (toward the room, where the original remote
   is pressed).
-- **Resistors standing**, the body over one hole, the other leg folded back
-  into the neighbouring hole.
-- **18 solder bridges** between neighbouring holes on the copper side, a
-  **GND line** (bare wire) along the 06 holes from C06 to Z06, and **two
-  insulated links** on the part side (E02-E06, Z04-Z06).
-- **Wires to the ESP32:** E01 = 5Vin, F04 = GPIO4, G06 = GND, X05 = 3V3,
-  A'03 = GPIO5.
-- Letters H to W are free, apart from the GND line along their 06 holes.
+- **Resistors lying flat**, legs 4 holes apart (B01-F01, ...).
+- **17 solder bridges** between neighbouring holes on the copper side and a
+  **GND line** (bare wire) along the 03 holes from B03 to B'03. No other
+  wires on the board.
+- **Wires to the ESP32:** G01 = 5Vin, I03 = GND, H05 = GPIO4, V05 = 3V3,
+  A'02 = GPIO5.
 
 The drawing and the hole names come from [`tools/perfboard.py`](https://github.com/CiprianTiro/stm32mp1-universal-controller/blob/main/firmware_ir_blaster/hardware/tools/perfboard.py), which also
 **checks** the layout: it follows every bridge, the GND line and the links,
