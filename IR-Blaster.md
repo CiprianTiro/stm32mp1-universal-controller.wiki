@@ -9,10 +9,11 @@ them on the original remote.
 Wiring, parts and pinouts: [[IR-Blaster-Hardware]].
 Issue and checklist: [#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42).
 
-> **Status (2026-09-30):** phase 1 and **WiFi setup over Bluetooth** done
-> and verified on the DK2. A new blaster is set up from the touchscreen (WiFi
-> over Bluetooth, pairing, test), you teach it buttons and press them. Still
-> open from the checklist: see [What's left](#whats-left).
+> **Status (2026-10-01): #42 done.** Verified on the DK2: a new blaster is
+> set up from the touchscreen (WiFi over Bluetooth, pairing, test), you teach
+> it buttons and press them; it controls an **LG TV**, an IR LED strip and an
+> NEC projector. The rest of the checklist moved to follow-up issues: see
+> [What's left](#whats-left).
 
 ## 📱 Using it
 
@@ -45,7 +46,7 @@ button for 5 s** (or `wifi forget` on its console), then run **New blaster**
 again with the new network. The hub must be able to reach that network. For
 a blaster already added, the wizard ends with "already added as …": that's
 expected, it's the same blaster, and it comes back online with its buttons.
-A "Change WiFi" entry on the device page is planned ([What's left](#whats-left)).
+A "Change WiFi" entry on the device page is planned ([#88](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/88)).
 
 **One blaster per device, placed close to it.** IR is like shouting in a
 room: every device that sees the light and knows the code reacts. Many cheap
@@ -196,19 +197,19 @@ more to the LED strip.
 
 ## What's left
 
-From #42's checklist, in the planned order:
-1. ~~WiFi setup over **Bluetooth** instead of the console~~ ✅ (2026-09-30).
-   Follow-up: **"Change WiFi"** on an added blaster's details page: only the
-   Bluetooth part, keeping the device and its buttons (today: BOOT 5 s +
-   the New blaster wizard, which ends with "already added"). Later: a label
-   with the pairing code as text + QR code.
-2. **Code library** (Flipper IRDB) and the **code finder** for lost remotes: its own issue, [#82](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/82).
-3. **AC / heat pump** full-state protocols → `climate` (needs #77).
-4. **Original remote updates the hub**: the blaster already sends `heard`
-   events; the hub only logs them.
-5. LED strips: on/off/colour mapped onto `switch`/`color`; the WLED
-   alternative documented.
-6. Optional **temperature sensor** (SHT21 on GPIO8/9).
-7. **Signed OTA** from the hub; **secure boot v2 + flash encryption**.
-8. Parts list + schematic **in the repo** (they're on the wiki now), and a
-   test on the **LG TV**.
+#42 is closed; its open checklist points are follow-up issues, in the planned order:
+1. [#82](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/82) **Code library** (Flipper IRDB) and the **code finder** for lost remotes.
+2. [#83](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/83) **AC / heat pump** full-state protocols → `climate` (needs #77).
+3. [#84](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/84) **Original remote updates the hub**: the blaster already sends
+   `heard` events; the hub only logs them.
+4. [#85](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/85) LED strips: on/off/colour mapped onto `switch`/`color`; the
+   WLED alternative documented.
+5. [#86](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/86) Optional **temperature sensor** (SHT21 on GPIO8/9).
+6. [#87](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/87) **Signed OTA** from the hub; **secure boot v2 + flash encryption**.
+7. [#88](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/88) **"Change WiFi"** on an added blaster's details page (only the
+   Bluetooth part, keeping the device and its buttons). Later: a label with
+   the pairing code as text + QR code.
+
+Finished for #42 on 2026-10-01: parts list + schematic **in the repo**
+(`firmware_ir_blaster/hardware/`) and the LG TV test.
+

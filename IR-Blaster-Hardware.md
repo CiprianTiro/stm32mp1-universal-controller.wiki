@@ -2,13 +2,15 @@
 
 Software, pairing and how to use it: [[IR-Blaster]].
 
+The repo copy is the source of truth: [`firmware_ir_blaster/hardware/`](https://github.com/CiprianTiro/stm32mp1-universal-controller/tree/main/firmware_ir_blaster/hardware) (this page mirrors it).
+
 Breadboard circuit for the ESP32-S3 IR blaster add-on
 ([#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42)):
 two IR LEDs to **send** codes and a 38 kHz IR receiver to **learn** them from
 an original remote. An optional temperature/humidity sensor can be added later.
 
-> **Status (2026-09-30): verified on hardware.** Sends NEC codes to an IR LED
-> strip and a small NEC projector (~2 m range), and receives/decodes the
+> **Status (2026-10-01): verified on hardware.** Sends NEC codes to an LG TV,
+> an IR LED strip and a small NEC projector (~2 m range), and receives/decodes the
 > original remotes. Firmware: `firmware_ir_blaster/` (see its README).
 > Two board facts cost the most time; read [Board notes](#5-board-notes-yd-esp32-s3)
 > before building.
@@ -29,7 +31,7 @@ an original remote. An optional temperature/humidity sensor can be added later.
 | U1 | IR receiver | CHQ1838 (38 kHz, VS1838B class) | active-low output |
 | R4 | resistor | 100 Ω | receiver supply filter |
 | C2 | ceramic capacitor | 100 nF | receiver supply filter, no polarity |
-| U2 | GY-SHT21 module | I²C temperature/humidity | **optional**, auto-detected at start |
+| U2 | GY-SHT21 module | I²C temperature/humidity | **optional**, not supported yet (#86) |
 
 Colours in the drawings: **red** = 5V, **orange** = 3.3V, **blue** = GND,
 **green** = signal to/from the ESP32, **black** = wire between parts.
