@@ -40,6 +40,16 @@ Issue and checklist: [#42](https://github.com/CiprianTiro/stm32mp1-universal-con
    to the blaster. "Learned "Power"" and the button appears.
 7. **Tap a button** to send it. **Edit buttons** has Rename, Teach again and
    Delete.
+8. **No remote?** (lost, broken, never had one) **Remote → No remote? Find
+   its codes**: pick the kind of device and its brand ("Generic (no brand)"
+   for no-name LED strips, "Not listed / don't know" tries every brand),
+   point the blaster at the device and answer **"Did the device react?"**.
+   After a Yes a second button checks it ("Did it react again?"); then the
+   remote's buttons are added. A TV, projector, receiver, player... gets a
+   **remote layout** (Power, arrows around OK, volume, channels, digits),
+   with its other buttons under "More buttons". On a device that has
+   buttons already, the same is **Add buttons from the code library**:
+   taught buttons keep their own codes. See [Code library](#-code-library-82).
 
 **Another WiFi** (new router, new password): hold the blaster's **BOOT
 button for 5 s** (or `wifi forget` on its console), then run **New blaster**
@@ -53,6 +63,77 @@ room: every device that sees the light and knows the code reacts. Many cheap
 remotes share codes: the astronaut's **Power** (`NEC 0x00/0x45`) is a
 **colour** on the LED strip. A blaster next to its own device, pointing at
 it, avoids that.
+
+## 📚 Code library (#82)
+
+For devices without their remote ([#82](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/82)). Verified 2026-10-01 on the
+DK2: the IR LED strip (LED lights → Generic, first code) and the LG TV
+(TVs → LG) found without their remotes; their buttons work like the
+originals.
+
+**Where the codes come from.** The Flipper Zero community's database,
+[Flipper-IRDB](https://github.com/Lucaslhm/Flipper-IRDB), each remote a list
+of named buttons. Licence **CC0** (public domain), so the hub image carries
+it. Shipped: LED lights, TVs, projectors, fans, heaters, air purifiers,
+humidifiers, fireplaces, AV receivers, soundbars, speakers, streaming and
+cable boxes, Blu-ray/DVD players, monitors (~1400 remotes, 3.7 MB). Not
+shipped: **ACs** (an AC remote sends its whole state each time, so a
+"button" is one frozen setting: real AC support is [#83](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/83)), the
+bulk-converted `_Converted_` folder (72 MB, unchecked), toys.
+
+**Build time, not git.** The recipe `ir-library.bb` fetches the database at
+a fixed commit (`SRCREV`) and runs
+`linux_a7/backend_daemon/ir_library/irdb_import.py`, which writes
+`/usr/share/universal-controller/ir-library/index.json` + one file per
+type (`tv.json`, ...). `make deploy-backend` builds and copies it too.
+**To update:** put a newer commit in `SRCREV`, build, and read the
+converter's report in `log.do_compile` (how many codes of each protocol;
+a jump in "skipped" means a format change).
+
+**The finder** (`backend_daemon/src/ir_library.rs`, UI `src/ir_finder.rs`):
+
+1. The remotes of the type and brand are **grouped by their test button's
+   code** (Power, else On): 25 LED strip remotes share NEC `0x00/0x40`, so
+   that code is sent once, and the most shared code goes first.
+2. "Yes" → a second button (a colour, Mute, volume...) tells the remotes of
+   that group apart. Remotes whose second button is the same code too are
+   listed once (the one with the most buttons).
+3. "Yes" again → that remote's buttons are copied onto the device
+   (`ir-codes.json`, like taught ones). If none of the second buttons
+   worked, the group's first remote is added and the message says only
+   Power was confirmed.
+4. All "No" → "No known code worked": the fallback is a cheap replacement
+   remote for the brand, taught with **+ Teach a button**.
+
+**Protocols** (`backend_daemon/src/ir_encode.rs`). The blaster itself
+sends NEC and raw timings; every other protocol is turned into raw timings
+by the hub, **at every press**. Library codes are stored as the library has
+them (`{"proto": "rc5", "address": 0, "command": 12}`), because RC5/RC6
+flip a toggle bit on every new press (that's how a TV tells "pressed again"
+from "held").
+
+| Protocol | Used by | Notes |
+|---|---|---|
+| NEC, NECext, NEC42 | LG, LED strips, most no-name | NECext with a free command byte → raw |
+| Samsung32 | Samsung | 4.5 ms leader, address twice |
+| RC5, RC5X, RC6 | Philips and others | bi-phase; toggle bit flips per press |
+| SIRC (12/15/20 bit) | Sony | sent 3 times, 45 ms apart (Sony wants it) |
+| Kaseikyo | Panasonic, Denon, ... | 48 bits, vendor id + parity |
+| RCA, Pioneer | RCA, Pioneer | Pioneer sent twice |
+
+Each encoder does what the Flipper Zero's own does for the same code (the
+codes were recorded and named by Flippers) and is **checked against real
+remotes recorded in Flipper's unit tests** (one frame per protocol in
+`cargo test`, all of them with
+`FLIPPER_IRTEST_DIR=... cargo test ir_encode::flipper -- --ignored`).
+Pioneer follows the real remotes there (32 bits; Flipper's encoder adds a
+33rd).
+
+**Button names.** For TV-like types the hub renames library buttons to its
+standard names (`Vol_up`, `VOL+` → `VOLUME_UP`; `POWER` → `Power`), and the
+remote page lays those out as a remote (`ui_layer/src/ir_layout.rs`) once a
+device has 3 or more of them. Other types (LED strips, fans) keep the
+library's names ("Red", "Speed").
 
 ## 🧱 The pieces
 
@@ -198,7 +279,7 @@ more to the LED strip.
 ## What's left
 
 #42 is closed; its open checklist points are follow-up issues, in the planned order:
-1. [#82](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/82) **Code library** (Flipper IRDB) and the **code finder** for lost remotes.
+1. ~~[#82](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/82) **Code library** (Flipper IRDB) and the **code finder** for lost remotes.~~ ✅ 2026-10-01, see [Code library](#-code-library-82).
 2. [#83](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/83) **AC / heat pump** full-state protocols → `climate` (needs #77).
 3. [#84](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/84) **Original remote updates the hub**: the blaster already sends
    `heard` events; the hub only logs them.

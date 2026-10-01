@@ -167,7 +167,7 @@ stick like Zigbee's could add it later).
 | Way | Covers | Issue |
 |---|---|---|
 | WiFi / LAN, local (P1–P3) | WLED ✅, LG TV ✅, Shelly, WiZ, Tasmota / ESPHome, Yeelight… | #40 ✅, #44 ✅, [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) |
-| **IR** (ESP32 blaster) | anything with an IR remote: TVs, AC / heat pumps (full state), heaters, fans, LED strips, audio; with or without the original remote (code finder) | [#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42): learned buttons ✅, verified on an LG TV ([[IR-Blaster]]); code finder [#82](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/82), AC [#83](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/83): open |
+| **IR** (ESP32 blaster) | anything with an IR remote: TVs, AC / heat pumps (full state), heaters, fans, LED strips, audio; with or without the original remote (code finder) | [#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42): learned buttons ✅, verified on an LG TV ([[IR-Blaster]]); code library + finder ✅ [#82](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/82) (LED strip, LG TV found without remote); AC [#83](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/83): open |
 | **Zigbee** (USB coordinator) | thousands of cheap sensors, bulbs, plugs, switches, blinds | [#46](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/46) |
 | **Matter** (WiFi, then Thread) | every new certified device, any brand | [#79](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/79) |
 | Vendor accounts (P4 / P5) | Tapo camera, Roborock, EZVIZ, Tuya / Smart Life | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) (+ #43 camera, #45 vacuum) |
@@ -176,7 +176,7 @@ stick like Zigbee's could add it later).
 | Wired on the hub (M4) | relays, LED strips | [#41](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/41) |
 | Getting devices onto WiFi, battery devices, silent devices | onboarding, MQTT broker, network scan | [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71), [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72), [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) |
 
-**Order of work:** #77 capabilities (no hardware) → #42 IR ✅ → #82 IR code library → #75 P1 →
+**Order of work:** #77 capabilities (no hardware) → #42 IR ✅ → #82 IR code library ✅ → #75 P1 →
 #46 Zigbee → #47 automations → #79 Matter → #74 accounts (+ #43, #45) →
 #80 433 MHz, #81 BLE → #41 wired, #71–#73. The test hardware for each is
 in the table below.

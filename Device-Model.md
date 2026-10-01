@@ -118,6 +118,10 @@ with a sentence). Virtual devices have none.
 | `remote` | `learn` (#42, `learn: true` only) | `{"button": "Power", "timeout_s"?: 5-60}`: a new name adds a button, an existing one is taught again. Answers once the original remote's button was pressed | `{"code": {…}}` |
 | `remote` | `forget` (#42) | `{"button": "Power"}` | `{}` |
 | `remote` | `rename` (#42) | `{"button": "Power", "to": "On/Off"}` | `{}` |
+| `remote` | `library` (#82, `learn: true` only) | `{}`, or `{"type": "tv"}` | `{"types": [{"id", "name"}]}`, or `{"brands": [{"name", "sets"}]}` (the IR code library, [[IR-Blaster]]) |
+| `remote` | `finder` (#82) | `{"type": "tv", "brand"?: "LG"}` (`""`: every brand) | `{"candidates": [{"button", "sets": [{"id", "name", "brand", "button", "check", "alike"}]}]}`: remotes grouped by their test button's code, most common first |
+| `remote` | `try` (#82) | `{"type", "set", "button"}` | `{}` once one button of a library remote was sent (not stored) |
+| `remote` | `use_set` (#82) | `{"type", "set"}` | `{"added": N}`: the remote's buttons added after the device's own (TV-like types get standard names) |
 | `media` | `apps` | – | `{"apps": [{"id": "netflix", "label": "Netflix"}, …]}` |
 | `media` | `launch` | `{"app": "netflix"}` | `{}` |
 | `media` | `channels` | `{"query"?: "pro", "offset"?: 0, "limit"?: 100}` (limit ≤ 500) | `{"channels": [{"id","number","name"}, …], "total": 7}`: one page of the matching channels |
