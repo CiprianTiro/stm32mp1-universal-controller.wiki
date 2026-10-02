@@ -76,9 +76,9 @@ on at a glance, one tap to switch, the details one more tap away.
 |---|---|---|
 | ![](images/ui-95/480x800-devices.png) | ![](images/ui-95/480x800-devices-lights.png) | ![](images/ui-95/480x800-controls.png) |
 
-| Monitor 1280x720 |
-|---|
-| ![](images/ui-95/1280x720-devices.png) |
+| Monitor 1280x720 | Light preset (emerald) |
+|---|---|
+| ![](images/ui-95/1280x720-devices.png) | ![](images/ui-95/480x800-devices-light-emerald-comfortable.png) |
 
 **From the top:**
 
