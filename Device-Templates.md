@@ -175,7 +175,7 @@ case-insensitive), `{json.<path>}` (a JSON UDP answer, e.g.
 | `udp_multicast` | devices announcing themselves to a multicast group, the hub only listens (Yeelight: `"group": "239.255.255.250", "port": 1982`) | ✅ #75 (no template uses it yet) |
 | `ws_discovery` | ONVIF cameras | *later*, with the camera template (#43) |
 | `network_scan`, `port_probe` | devices that **announce nothing** | *later*, [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) |
-| `device_announce` | devices that connect to the hub (MQTT, webhook) | *later*, [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72) |
+| `device_announce` | a device knocking on the hub's MQTT broker without a login: `{"method": "device_announce", "match": {"client_kind": "DVES"}, "fill": {"name": "{client_id}"}}`; values `{address}`, `{client_id}`, `{client_kind}` (the client ID up to its first `_` or `-`) | ✅ #72 ([[Hub-Device-Services]]) |
 | `cloud_list` | the devices in a vendor account | *later*, [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) |
 
 **`match`** (on `mdns`, `ssdp`, `udp_broadcast`, `udp_multicast`): values a
@@ -348,6 +348,50 @@ Example of a POST API (from the adapter's tests):
 
 Not yet: devices with a password (HTTP digest/basic auth), push updates,
 actions. They come when a device needs them.
+
+## 📨 The generic MQTT adapter (`"adapter": "mqtt"`, #72)
+
+For devices that talk to the hub's own MQTT broker ([[Hub-Device-Services]]):
+
+```jsonc
+"mqtt": {
+  "user": "tasmota-{topic}",                       // the device's login name (lower-cased, made safe)
+  "acl": [                                          // the ONLY topics its login may use
+    { "access": "write", "topic": "tele/{topic}/#" },
+    { "access": "write", "topic": "stat/{topic}/#" },
+    { "access": "read",  "topic": "cmnd/{topic}/#" }
+  ],
+  "online": { "topic": "tele/{topic}/LWT", "online": "Online", "offline": "Offline" },
+  "state": [                                        // "$" = the whole payload; else a JSON path into it
+    { "topic": "stat/{topic}/POWER",  "read": { "switch.on": "$" } },
+    { "topic": "tele/{topic}/STATE",  "read": { "switch.on": "POWER" } }
+  ],
+  "commands": {
+    "switch": { "topic": "cmnd/{topic}/POWER", "payload": "{on}", "bool": ["OFF", "ON"] }
+  },
+  "refresh": { "topic": "cmnd/{topic}/STATE", "payload": "" }   // sent at start: "tell me your state"
+}
+```
+
+- **Reads and command placeholders** are the http block's: `scale` also
+  works for `dimmer.level` (WLED's 0-255 brightness:
+  `"scale": 0.392157`).
+- **`{level255}`:** the dimmer's level as 0-255, for devices counting that
+  way.
+- **Checked at load:** topics must be valid MQTT topics once filled, and
+  placeholders must be settings or the command's own values.
+- **Setup:** a `form` for the topic, a `confirm_on_device` with action
+  `mqtt_login` (it makes the login), an `info` showing `{mqtt_host}`,
+  `{mqtt_port}`, `{mqtt_user}`, `{secret.mqtt_password}`, `{topic}`, then
+  `test` (it waits until the device connects).
+- **Battery devices:** `"power": "battery"` and `"report_interval_s"`
+  make the adapter treat "goodbye" as asleep, and offline only after 3
+  missed reports.
+- **Templates:** `tasmota-switch`, `tasmota-sensor-battery`, `wled-mqtt`.
+
+**Info texts** may show values collected so far as `{name}`, and
+`{secret.name}` for a secret the hub just made (shown once, e.g. a
+device's MQTT password).
 
 ## 🔧 Change settings and 🔁 Pair again
 

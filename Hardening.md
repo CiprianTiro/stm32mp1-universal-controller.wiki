@@ -179,6 +179,23 @@ services behind it still require pairing/TLS.
 
 ---
 
+### Opened by #72 (hub device services)
+
+All on every interface except the setup hotspot `uap0`:
+
+| Port | For |
+|---|---|
+| tcp 1883 | MQTT, plain |
+| tcp 8883 | MQTT, TLS |
+| tcp 8780 | webhooks |
+| udp 38900 | WiZ pushes |
+
+UDP 50191, from #75, carries the UDP broadcast discovery answers. The
+local broker (Mosquitto) runs as its own user, sandboxed:
+`systemd-analyze security mosquitto` = **1.2 OK**, the lowest of the hub's
+services (hub-helper 1.3, ui-layer 1.4, backend-daemon 1.9; 2026-10-02).
+Details: [[Hub-Device-Services]].
+
 ## 4. Kernel settings (sysctl)
 
 `/usr/lib/sysctl.d/90-hub-hardening.conf`:
