@@ -118,6 +118,18 @@ their colors are tokens (`knob`, `outline`, `accent`, `on-accent`).
 |---|
 | ![](images/design-39/480x800-password-light-sky-comfortable.png) |
 
+### Since #95
+
+| File | Holds |
+|---|---|
+| `ui/icons.slint` + `ui/icons/*.svg` | `Icon { kind, color }`: Material Design Icons 7.4.47 (Pictogrammers Free License), drawn as images tinted with `colorize` |
+| `ui/home.slint` | `IconButton` (round, icon only), `NavBar` (the bottom bar), `SceneChip`, `BigLevel` (the controls page's big slider) |
+| `ui/tiles.slint` | `TileItem`, `DeviceTile`, `TileGrid` (rows with room headings), `FilterBar` (chips that scroll sideways) |
+| `ui/devices.slint` | `DeviceRow` (the full card), now also `in-sheet` for the controls page |
+
+Rounder shapes for the new surfaces: tiles, the hero card and `BigLevel`
+use `radius-medium * 2`; chips and icon buttons are pills (`height / 2`).
+
 ## ⚠️ Gotchas
 
 - **Text shrank when sizes became tokens.** The software renderer draws
@@ -131,6 +143,16 @@ their colors are tokens (`knob`, `outline`, `accent`, `on-accent`).
   lookups like "the accent's display name" are done in Rust.
 - **White knob on a white card** (light mode): the level bar's knob has a
   1 px `outline` border.
+- **Vector icons cost CPU** (#95): a `Path` is rasterized on every frame by
+  the software renderer, ~10 % CPU idle on the DK2 for 20 icons. Use the
+  SVG images in `ui/icons/` (rasterized at build time).
+- **No emoji, no icon font**: the embedded font has only the glyphs in
+  `Glyphs.extra` (see `theme.slint`); icons are images.
+- **A shorter element is centred** (#95): a page made shorter for the bottom
+  bar (`parent.height - nav-height`) slid down by half the difference until
+  it got `y: 0`.
+- **`Icon` inherits nothing**: a component inheriting `Rectangle` can't
+  declare its own `color` property.
 
 ## ✅ Checklist for a UI change
 
@@ -139,5 +161,9 @@ their colors are tokens (`knob`, `outline`, `accent`, `on-accent`).
 2. Render every preset on the PC:
    `cargo run --release --manifest-path tools/ui_preview/Cargo.toml -- /tmp/p 480x800 1280x720 --preset light,emerald,compact`
 3. `cargo test --release --manifest-path tools/ui_preview/Cargo.toml` runs
-   `theme.rs`'s and `zones.rs`'s tests (the UI crate can't link on the PC).
-4. `make deploy-ui`, try it on the board.
+   `theme.rs`'s, `zones.rs`'s and `tiles.rs`'s tests (the UI crate can't
+   link on the PC).
+4. New `.slint`, `.rs` or icon file? List it in `ui-layer.bb`'s `SRC_URI`
+   (`ui/icons/` is listed as a folder).
+5. `make deploy-ui`, try it on the board, and check idle CPU:
+   `p=$(pidof ui-layer); cat /proc/$p/stat` twice, 60 s apart (fields 14+15).

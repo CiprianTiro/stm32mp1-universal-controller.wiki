@@ -34,6 +34,7 @@ A device describes **what it can do**, as a set of small, reusable
 | `config` | Hardware only (#40): the adapter's plain settings from setup, e.g. `{"host": "192.168.1.139", "mac": "b8d61a6b33ac"}`. Never secrets; not in the cloud shadow. Absent when empty. |
 | `identity` | Hardware only (#40): what stays the same when its IP changes (a MAC, a UUID). Absent when none. |
 | `online` | Hardware only (#40): `"online"`, `"offline"` or `"unauthorized"` (it refuses the hub: pair it again). Absent while not known. Only describes the hub's current run; never saved, but in the cloud shadow. Read-only: set by the device's adapter. |
+| `favourite` | #95: starred, shown under **Favourites** on the screens. Saved and in the cloud shadow; absent when false. Set with `update_device_info`. |
 | `capabilities` | At least one. |
 
 Any screen draws a device from its capabilities alone, with no
@@ -113,7 +114,7 @@ a message a person can act on.
 | `{"action":"list_devices"}` | `{"type":"devices","devices":[ ...device... ]}` (sorted by id) |
 | `{"action":"get_device","id":"lamp-1"}` | `{"type":"device","device":{...}}`, or `"device":null` if unknown |
 | `{"action":"add_device","device":{...}}` | `{"type":"device","device":{...}}` |
-| `{"action":"update_device_info","id":"lamp-1","name":"Desk lamp","room":"Office"}` (both optional) | `{"type":"device","device":{...}}` |
+| `{"action":"update_device_info","id":"lamp-1","name":"Desk lamp","room":"Office","favourite":true}` (all optional; `favourite` #95) | `{"type":"device","device":{...}}` |
 | `{"action":"remove_device","id":"lamp-1"}` | `{"type":"ack"}` (a hardware device's adapter stops and its secrets are deleted) |
 | `{"action":"command","id":"lamp-1","capability":"dimmer","value":{"level":30}}` | `{"type":"device","device":{...}}` (the device afterwards) |
 | `{"action":"device_action","id":"tv","capability":"remote","name":"press","args":{"button":"UP"}}` (#44) | `{"type":"action_result","result":{…}}`: see Actions below |

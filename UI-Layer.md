@@ -12,8 +12,12 @@ end of the LED button).
 
 ## 🧩 What it does today
 
-The main screen lists every device, each drawn from its capabilities
-(toggle, level bar, color swatch, readings; see [[Device-Model]]). The board
+The home screen shows every device as a **tile**: a clock at the top, scene
+chips, filter chips (what's on, rooms, favourites), and the bottom bar
+(Home, Scenes, Automations, Settings). A device's full controls, drawn from
+its capabilities (toggle, level bar, colours, readings; see
+[[Device-Model]]), are one tap away. See
+[Home screen for many devices](#-home-screen-for-many-devices-95). The board
 LED LD7 is one of them. Tapping its toggle sends
 `{"action":"command","id":"ld7","capability":"switch","value":{"on":true}}` to
 `backend_daemon`'s WebSocket (`ws://127.0.0.1:8080/ws`), which forwards
@@ -55,6 +59,103 @@ on/off state the hub knows, so its button always works.
 **Secret fields in the wizard** (passwords, a blaster's pairing code) have a
 **Show / Hide** switch on the right of the field. They start hidden on every
 step.
+
+## 🏠 Home screen for many devices (#95)
+
+> **Implemented in
+> [#95](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/95)**
+> (2026-10-03), verified on the DK2 touchscreen with the real devices.
+
+Until #95 the home screen was one long list of full cards: with a dozen
+devices the 480x800 touchscreen showed 3-4 of them, each with all its
+sliders and buttons. The new screen follows the wall-panel dashboards
+(Apple Home on an iPad, Google Nest Hub, Home Assistant wall panels): what's
+on at a glance, one tap to switch, the details one more tap away.
+
+| Touchscreen 480x800 | Lights that are on | A device's controls |
+|---|---|---|
+| ![](images/ui-95/480x800-devices.png) | ![](images/ui-95/480x800-devices-lights.png) | ![](images/ui-95/480x800-controls.png) |
+
+| Monitor 1280x720 |
+|---|
+| ![](images/ui-95/1280x720-devices.png) |
+
+**From the top:**
+
+| Part | What it does |
+|---|---|
+| Clock | time and "Good evening • Friday 2 October", in the hub's time zone (`zones::clock`, checked every 2 s, redrawn only when the minute changes) |
+| **+** and the network | round icon buttons: add a device; the WiFi signal (or ethernet / hotspot / offline icon) opens the network page |
+| Scene chips | every scene, ▶ = run it; scroll sideways when there are many |
+| Filter chips | summaries first, only when there's something to say: **`3 on`** (lights on; then **Turn all off**), **`1.86 kW`** (devices that meter power, biggest first), **`2 offline`** (red outline); then **All**, **Favourites**, one per room, **No room** |
+| Tiles | 2 per row on the touchscreen, 3 at 800x600, 4 wider; under room headings on **All** |
+| Bottom bar | Home, Scenes, Automations, Settings (the current one on an accent pill) |
+
+**A tile** (`ui/tiles.slint`, built by `src/tiles.rs`):
+- an **icon by kind**: light, LED strip, plug, TV, blind, climate, lock,
+  sensor, remote, switch. Chosen from the capabilities and the template's
+  category (a lamp and a plug are both "a switch");
+- the **name**, and **one line of state**: "On • 42 %", "On • 1.86 kW",
+  "40 % open", "Cool to 22.5 °C • 26.1 °C", "21.5 °C • 48 % • seen 3 min
+  ago", "Locked", "4 buttons", or why it can't be used ("Offline", "Needs
+  pairing again", in red, the tile dimmed);
+- **while on, tinted in its own colour** (a light's colour or white
+  temperature, else the accent), its icon on a filled circle with dark or
+  white on top, whichever is readable (perceived brightness). The colour
+  fades in and out (180 ms);
+- a **level bar** along the bottom edge (a light's brightness while on, a
+  blind's position) and a small **★** on favourites.
+
+**Taps:** the tile = its main action (on/off, if it has one and is
+reachable); the **›** = its controls. Devices without on/off (sensor, blind,
+lock, IR remote) open their controls on a tap; a lock is never unlocked by a
+tile tap.
+
+**The controls page** (page 20): back, **★** (favourite), **ⓘ** (the
+details page). A hero card with the icon glowing in the device's colour,
+name, state, room and a **big power button**. Dimmable lights get a **big
+brightness slider** (`BigLevel`, filled in the light's colour; slide
+anywhere). Then everything else the old card had (colour chips, remote,
+media, cover, climate, lock, readings): the same `DeviceRow`, in
+`in-sheet` mode without its name, switch and level. Remote and Details
+opened from here come back here (`device-back`).
+
+**Favourites** are saved on the hub (`Device.favourite`, set with
+`update_device_info {id, favourite}`), so every screen and the app share
+them, and they're in the cloud shadow. The first time any exist, the
+screen starts on the Favourites chip.
+
+**Only what changed is redrawn.** `DeviceRows` (`main.rs`) keeps the grid's
+shape (headings and tile ids per row); a device update replaces only the
+tiles that differ, and the chip bar's labels in place ("1.86 kW" -> "1.9
+kW"). The grid is rebuilt only when tiles appear, disappear or move, or the
+filter or the column count changes.
+
+**Tested on the PC.** `tools/ui_preview` now includes `ws_client.rs` and
+`tiles.rs` and builds the tiles from sample devices in backend_daemon's own
+JSON (the DK2's test devices, and a blind, AC, lock, battery sensor); `cargo
+test` there runs `tiles.rs`'s tests (state lines, kinds, chips, grouping,
+readable text on a tint).
+
+### ⚡ Icons: images, not paths
+
+The first version drew the ~20 icons as Slint `Path` elements (vector
+curves). On the DK2 that cost **~10 % CPU while idle**: the software
+renderer rasterizes a Path again on every frame, and every device update
+(the plug's watts every 10 s) redraws the page; about 1 s of CPU per
+redraw. With the icons blanked: **0 %**. Now they're SVG files
+(`ui/icons/*.svg`) that the build rasterizes once at 48x48, drawn as images
+with `colorize` (the theme's colour): **0 % idle** again (0.3 s of CPU per
+minute), the same as without icons.
+
+### 🐛 Fixed on the way (found while testing #95)
+
+| What | Why | Fix |
+|---|---|---|
+| The Add page offered **one** WLED of two | mDNS sightings expire after 15 min; WLED answers a browse once, and the hub browsed once at start, so 15 min after a restart both were gone. The one still listed was the ESP knocking on the MQTT broker with its old login | `discovery.rs` browses mDNS again every round (5 min) and on "Search again": a new browse reports the daemon's cache at once and asks the network again. Checked: still both after 16 min |
+| **Back did nothing** in the add wizard, picked from "found on your network" | That session starts at the test step: the hub has no earlier step and answers "this is the first step", shown as a small error | No step to go back to: Back leaves the wizard |
+| Back on the **name step** after a passed test did nothing | Back landed on the test step, which runs by itself, passed, and led forward again | Going back skips steps that run by themselves (test, waiting for the device) |
+| Back stuck after the backend restarted mid-setup | The answer to Back never came | On a lost connection the wizard says so and Back leaves at once |
 
 ### Early start and the welcome screen (#59)
 
@@ -315,6 +416,9 @@ in the middle, add up movements, keep on screen), and `app.slint` draws a
 at that spot, on top of everything. It hides when the touchscreen is touched.
 
 ### One layout per screen width
+
+(The home screen's cards became tiles in #95, see above; the rest still
+holds.)
 
 | Touchscreen 480x800 | Monitor 800x600 | Monitor 1280x720 |
 |---|---|---|

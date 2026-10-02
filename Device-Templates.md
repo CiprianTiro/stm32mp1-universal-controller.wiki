@@ -196,7 +196,9 @@ minutes, and at once when a screen asks (`discover_now`: opening the Add
 page, "Search again"). What it finds, minus devices already added, is the
 **"Found on your network" inbox**: a banner on the Devices page and the
 top of the Add page, one tap to add. Entries not seen for 15 minutes are
-dropped. An added device seen at a **new address** (same identity) gets
+dropped; so every search round (5 min) and "Search again" browse mDNS
+**again** (#95): a device announces itself once, and a single browse at
+start lost it from the list 15 min later. An added device seen at a **new address** (same identity) gets
 its address updated and its adapter restarted: no "device lost" after a
 router restart.
 
