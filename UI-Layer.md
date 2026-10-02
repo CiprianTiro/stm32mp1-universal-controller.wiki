@@ -42,7 +42,8 @@ failure after 2 s. Hardware image only: QEMU has no display or touch panel.
 ### Remotes: a TV's and an IR device's (#44, #42)
 
 A device with the `remote` capability opens a **Remote** page, from its
-card's button or the first row of its details page. There are two kinds:
+controls page's **Remote** button (#95; the tile's **›**) or the first row
+of its details page. There are two kinds:
 - **TV** (`remote.slint`, page 12): a fixed layout (D-pad, volume, channels),
   apps, channel search, keyboard.
 - **IR blaster device** (`ir_remote.slint`, page 13, when `remote.learn` is
@@ -52,9 +53,10 @@ card's button or the first row of its details page. There are two kinds:
   second tap). A red line explains when the blaster is offline or needs
   pairing again. See [[IR-Blaster]].
 
-The card's Remote button needs the device switched **on** only if it has a
-`switch` (a TV's remote does nothing while it's off). An IR device has no
-on/off state the hub knows, so its button always works.
+The Remote button needs the device switched **on** only if it has a
+`switch` the hub really knows (a TV's remote does nothing while it's off).
+An IR device's remote always works, also when it's used as a light (#85):
+its on/off is only what the hub last sent.
 
 **Secret fields in the wizard** (passwords, a blaster's pairing code) have a
 **Show / Hide** switch on the right of the field. They start hidden on every
@@ -417,20 +419,21 @@ at that spot, on top of everything. It hides when the touchscreen is touched.
 
 ### One layout per screen width
 
-(The home screen's cards became tiles in #95, see above; the rest still
-holds.)
-
 | Touchscreen 480x800 | Monitor 800x600 | Monitor 1280x720 |
 |---|---|---|
 | ![](images/ui-38/480x800-devices.png) | ![](images/ui-38/800x600-devices.png) | ![](images/ui-38/1280x720-devices.png) |
-| 1 column (as before) | 2 columns | 3 columns |
+| 2 tiles per row | 3 tiles per row | 4 tiles per row |
 
-- `app.slint` computes `columns` from the window's width (< 600 px: 1,
-  < 1000 px: 2, else 3). `main.rs`'s `DeviceRows` splits the devices into
-  rows of that many cards (Slint's layouts can't wrap a list), each row its
-  own model, so switching a lamp still updates only its card. Every card
-  gets exactly `1/columns` of the width: stretching shared out only the
-  *spare* width, and a card with a slider came out wider than one without.
+- `app.slint` computes `tile-columns` from the window's width (< 600 px:
+  2, < 1000 px: 3, else 4; until #95 it was 1/2/3 full cards).
+  `main.rs`'s `DeviceRows` splits the tiles into rows of that many (Slint's
+  layouts can't wrap a list), each row its own model, so switching a lamp
+  still updates only its tile. Every tile gets exactly `1/columns` of the
+  width: stretching shared out only the *spare* width, and (in #38) a card
+  with a slider came out wider than one without.
+- The scene buttons and filter chips are one row each that scrolls
+  sideways when it doesn't fit, and the bottom bar spreads over the whole
+  width.
 - List and form pages (Network, Settings, Paired devices, WiFi password,
   country, pairing) are centred at most **760 px** wide
   (`Theme.content-max-width`, about a phone held sideways):
