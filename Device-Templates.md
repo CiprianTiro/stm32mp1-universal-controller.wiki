@@ -6,6 +6,13 @@
 > TV (OLED48A1, webOS 6). Parts marked *(later)* are in the format already
 > but built in the follow-up issues named there.
 >
+> **Completed for P1 in
+> [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75)**
+> (2026-10-02): UDP broadcast and multicast discovery, `match`, the UDP/TCP
+> toolkit, the WiZ adapter and the **generic HTTP adapter** (a device
+> described by its template only). Verified with a real WiZ bulb and a real
+> Shelly Plug S Gen3.
+>
 > **Writing a template?** See the section **✍️ How to write a template** near the end.
 
 How the hub learns a new kind of device without new screens: a **template**
@@ -52,8 +59,13 @@ supported protocol with other capabilities = a new template. A new brand
 with its own protocol = an adapter + a template.
 
 **Adapters in this build:** `m4-led` (the board's LED, built in), `wled`,
-`lg-webos`. A template naming an adapter the hub doesn't have is skipped at
-start, with the reason in the log.
+`lg-webos`, `ir-blaster`, `wiz`, and `http`, the **generic HTTP adapter**,
+which runs whatever a template's `http` block describes (see below). A
+template naming an adapter the hub doesn't have is skipped at start, with
+the reason in the log.
+
+A simple device with an HTTP + JSON API therefore needs **no adapter at
+all**: only a template. `shelly-plug-gen3.json` is the example.
 
 ## 📄 Template format (version 1)
 
@@ -88,7 +100,9 @@ The journal says `templates: N loaded` and why any were skipped.
   "power": "mains",                   // "mains" | "battery" (+ "report_interval_s": 300)
   "tls": "none",                      // "none" | "ca" | "tofu" (self-signed: trust once, then pin)
   "wake": "none",                     // "none" | "wol" (Wake-on-LAN, for devices gone when off)
-  "reauth": []                        // adapter actions to repeat when access is revoked (see Pair again)
+  "reauth": [],                       // adapter actions to repeat when access is revoked (see Pair again)
+
+  "http": { /* adapter "http" only: the device's API, see The generic HTTP adapter */ }
 }
 ```
 
@@ -149,20 +163,35 @@ tested rule for "an address", and the hub needs no regex engine.
 How to find devices of this type on the LAN and pre-fill their inputs. Each
 entry's `fill` maps an input (or an extra value like `mac`, `uuid`) to what
 was found: `{address}`, `{port}`, `{name}`, `{uuid}`, `{txt.<key>}` (mDNS
-TXT records), `{header.<Name>}` (SSDP headers, case-insensitive).
+TXT records), `{header.<Name>}` (SSDP headers and text UDP packets,
+case-insensitive), `{json.<path>}` (a JSON UDP answer, e.g.
+`{json.result.mac}`; list items by index, `{json.list.0}`).
 
 | `method` | Finds | Status |
 |---|---|---|
 | `mdns` | devices announcing a service: `{"method": "mdns", "service": "_wled._tcp", "fill": {"host": "{address}", "mac": "{txt.mac}"}}` | ✅ |
 | `ssdp` | UPnP devices: `{"method": "ssdp", "search": "urn:lge-com:service:webos-second-screen:1", "fill": {"host": "{address}", "uuid": "{uuid}"}}` | ✅ |
-| `udp_broadcast` | devices answering a UDP probe (WiZ, LIFX, Kasa) | *later*, [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) |
+| `udp_broadcast` | devices answering a UDP probe (WiZ, LIFX, old Kasa): `{"method": "udp_broadcast", "port": 38899, "probe": "{\"method\":\"getPilot\",\"params\":{}}", "fill": {"host": "{address}", "mac": "{json.result.mac}"}}` | ✅ #75 |
+| `udp_multicast` | devices announcing themselves to a multicast group, the hub only listens (Yeelight: `"group": "239.255.255.250", "port": 1982`) | ✅ #75 (no template uses it yet) |
 | `ws_discovery` | ONVIF cameras | *later*, with the camera template (#43) |
 | `network_scan`, `port_probe` | devices that **announce nothing** | *later*, [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) |
 | `device_announce` | devices that connect to the hub (MQTT, webhook) | *later*, [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72) |
 | `cloud_list` | the devices in a vendor account | *later*, [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) |
 
+**`match`** (on `mdns`, `ssdp`, `udp_broadcast`, `udp_multicast`): values a
+sighting must have to be **this** template's device, compared as text.
+Every Shelly answers the mDNS service `_shelly._tcp`; the plug template
+only takes the plugs:
+
+```jsonc
+{ "method": "mdns", "service": "_shelly._tcp",
+  "match": { "txt.app": "PlugSG3" },
+  "fill":  { "host": "{address}", "shelly_id": "{name}" } }
+```
+
 **The discovery service** (`discovery.rs`) runs every template's matchers
-in the background: mDNS browses all the time; SSDP searches every 5
+in the background: mDNS browses and multicast groups are listened to all
+the time; SSDP searches and UDP broadcast probes go out every 5
 minutes, and at once when a screen asks (`discover_now`: opening the Add
 page, "Search again"). What it finds, minus devices already added, is the
 **"Found on your network" inbox**: a banner on the Devices page and the
@@ -171,14 +200,24 @@ dropped. An added device seen at a **new address** (same identity) gets
 its address updated and its adapter restarted: no "device lost" after a
 router restart.
 
-**Firewall:** SSDP answers come back as unicast to the port the search was
-sent from, which connection tracking doesn't recognise as a reply. The hub
-always searches from **UDP 50190** (`discovery::SSDP_PORT`), opened in
-`hub-firewall.nft`; keep the two equal. mDNS uses 5353, open already.
+**UDP broadcast** goes to the broadcast address of **every** network the
+hub is on (`192.168.1.255` for `192.168.1.x/24`, the hotspot's too), not
+`255.255.255.255`, which leaves through one interface only. An answer
+belongs to the probe sent to the port it comes **from** (a WiZ bulb
+answers from 38899).
 
-**The dev PC receives no multicast** on this network, so discovery can only
-be tested on the board (`cargo test live_discovery -- --ignored` for a
-manual check).
+**Firewall:** SSDP and UDP broadcast answers come back as unicast **from the
+device's address**, not the one asked (a multicast group, a broadcast
+address), so connection tracking doesn't recognise them as replies. The
+hub always sends SSDP searches from **UDP 50190** (`discovery::SSDP_PORT`)
+and UDP probes from **UDP 50191** (`discovery::UDP_PORT`), both opened in
+`hub-firewall.nft`; keep them equal. mDNS uses 5353, open already. A
+template with `udp_multicast` needs its port opened there too.
+
+**On the dev PC:** `cargo test live_discovery -- --ignored --nocapture`
+runs mDNS (WLED, Shelly), SSDP (LG) and the WiZ probe against the real LAN
+and prints what answered. A PC firewall like `ufw` may drop the UDP
+answers for the reason above; the board is the real test.
 
 ### Setup
 
@@ -246,6 +285,68 @@ it, the technical detail. Built-in sentences, overridable per template:
 ```
 
 A refused *field* (a mistyped address) opens the keyboard on that field.
+
+## 🌐 The generic HTTP adapter (`"adapter": "http"`)
+
+Many simple devices have a local HTTP API with JSON answers: Shelly,
+Tasmota, DIY ESP firmware. Instead of a Rust adapter each, the template
+describes the API in an `http` block and `adapters/http_generic.rs` carries
+it out. It **polls** (every `poll_s`); devices that push changes or speak
+anything more complex keep adapters of their own (WLED, the LG TV).
+
+```jsonc
+"http": {
+  "poll_s": 10,                                   // read the state this often, 2-3600 (default 10)
+  "state": [                                      // GET each one; take the values at these JSON paths
+    { "path": "/rpc/Switch.GetStatus?id=0",
+      "read": {
+        "switch.on": "output",
+        "sensor.power":  { "path": "apower", "unit": "W" },
+        "sensor.energy": { "path": "aenergy.total", "unit": "Wh", "scale": 1 }
+      } }
+  ],
+  "commands": {                                   // one request per settable capability
+    "switch": { "path": "/rpc/Switch.Set?id=0&on={on}" }
+  },
+  "probe": {                                      // the test step (optional)
+    "path": "/shelly",
+    "require": { "auth_en": "false" },            // must hold, or "not this device"
+    "values":  { "shelly_id": "id", "mac": "mac" },// learned from the answer (identity)
+    "name":    "name",                            // the device's own name
+    "summary": "Shelly {model}, firmware {ver}"   // the "OK" line; {…} are paths
+  }
+}
+```
+
+| Part | Rules |
+|---|---|
+| JSON paths | dot-separated keys and list indexes: `aenergy.total`, `lights.0.ison` |
+| `read` targets | `switch.on`, `dimmer.level` (0-100), `color.hex` (`"FF8800"` or `"#FF8800"`), `sensor.<reading>` (any name, with `unit` and `scale`). Lenient: an "on" may be `true`, `1`, `"ON"`; a number may be text. |
+| `commands` | `method` (`GET` default, `POST`, `PUT`), `path`, optional JSON `body`. Placeholders: switch `{on}`, dimmer `{level}`, color `{hex}` `{r}` `{g}` `{b}` (a white temperature arrives as its RGB), plus any of the device's settings (`{host}`, an input). |
+| `bool` | how `{on}` is written: `["OFF", "ON"]` for Tasmota (default `false` / `true`) |
+| body values | a string that is exactly one placeholder (`"{level}"`) becomes the value itself, a number or true/false; other strings get text substituted |
+| path values | %-encoded, so a setting with a space or `&` can't break the URL |
+| confirmation | after a command, the state is read again: what the device then says is the reply. The command's own answer may be anything (JSON, "OK", nothing). |
+| `probe` | without one, reading the state is the test |
+
+**Checked at load**, like everything else: an `http` block only with
+adapter `http` (and required by it); every capability read by some request
+and every settable one with a command; no capability the adapter can't run
+(`media`, `remote`); placeholders that nobody fills (`{level}` in a switch
+command) refused; paths starting with `/`; unknown fields refused.
+
+Example of a POST API (from the adapter's tests):
+
+```jsonc
+"commands": {
+  "switch": { "method": "POST", "path": "/api/set", "body": { "power": "{on}" }, "bool": ["OFF", "ON"] },
+  "dimmer": { "method": "POST", "path": "/api/set", "body": { "light": { "bri": "{level}" } } },
+  "color":  { "method": "POST", "path": "/api/set", "body": { "light": { "rgb": [ "{r}", "{g}", "{b}" ] } } }
+}
+```
+
+Not yet: devices with a password (HTTP digest/basic auth), push updates,
+actions. They come when a device needs them.
 
 ## 🔧 Change settings and 🔁 Pair again
 
@@ -326,7 +427,15 @@ certificate; `ws_open_sized` for devices that send big messages by design,
 up to 16 MB), `wake_on_lan`, `mac_from_arp` (a device's MAC from the
 kernel's ARP table). Every error has a kind (unreachable, timeout, …) for
 the wizard. `adapters/channels.rs`: the channel search and paging every
-TV adapter shares. UDP/TCP helpers: *later*, #75.
+TV adapter shares.
+
+Added in #75:
+
+| Helper | For |
+|---|---|
+| `http_request` | the same as `http_json`, any reply (a command answered with "OK" or XML) |
+| `udp_request(host, port, payload, tries, accept)` | one UDP request/answer. The socket is **connected** to the device, so only its datagrams arrive (and the firewall sees a reply). Sent up to `tries` times, 1 s each: UDP loses packets. `accept` skips answers to something else (a late answer to an earlier try). Only for requests that are safe to repeat. |
+| `TcpClient` | a TCP connection exchanging whole messages: `Framing::Lines("\r\n")` (Yeelight) or `Framing::Length32` (4-byte length + data: old Kasa). `send`, `receive(wait)` (`None` = nothing in time), `request(msg, accept)`. Every step has a timeout; a message over 256 KB is refused. No adapter uses it yet. |
 
 **Actions** (#44): besides commands (set a state), a task receives
 `DeviceCmd::Action` (press a button, list the channels…), already checked
@@ -361,7 +470,7 @@ keeps what's typed between two messages.
 
 ## 📝 The reference devices
 
-All three templates are in `linux_a7/backend_daemon/templates/`.
+All templates are in `linux_a7/backend_daemon/templates/`.
 
 ### Board LED (built in, `m4-led`)
 
@@ -428,15 +537,48 @@ Learned in #44:
   asked for again while Live TV starts up: right after waking, the TV
   refuses it (every 5 s, up to a minute).
 
+### WiZ light (P1 over UDP) — `wiz.json`
+
+Found by **UDP broadcast** (`getPilot` to port 38899; `match`
+`json.method = getPilot`); identity `{mac}`. The `wiz` adapter speaks WiZ's
+JSON over UDP: `getPilot` every 5 s (UDP has no connection, and no push
+without a registration) and after every command as its confirmation,
+`setPilot` for commands, `getSystemConfig` for the test step ("WiZ
+ESP25_SHRGB_01, firmware 1.33.0"). Dimmer: WiZ takes 10-100 %, so 1-9 is
+sent as 10; 0 = off. Colour: `r`/`g`/`b`, or a real white from the bulb's
+white LEDs (`temp`, 2200-6500 K). While a scene plays (set in the WiZ app)
+the colour isn't reported.
+
+Needs: the bulb on the WiFi (WiZ app, once) and **"Allow local
+communication"** on in the WiZ app's settings (the template's `timeout`
+sentence says so). Each request is tried 3 times.
+
+### Shelly Plug S Gen3 (P1, template only) — `shelly-plug-gen3.json`
+
+Run by the **generic HTTP adapter**: no Rust of its own. Found by mDNS
+`_shelly._tcp` with `match` `txt.app = PlugSG3`; identity `{shelly_id}`:
+the mDNS name (`shellyplugsg3-d885ac1fb048`) is the same id the test step
+reads from `/shelly`, so IP auto-update works. State from
+`/rpc/Switch.GetStatus?id=0` every 10 s: `switch` and a `sensor` with power
+(W), voltage (V), current (A), energy (Wh) and temperature (°C). Command:
+`/rpc/Switch.Set?id=0&on={on}`. The test step refuses a plug with a
+password set (`auth_en`), with a sentence saying how to remove it.
+
+Learned on the real plug (firmware 1.7.3): it has **Matter** on as well
+(`"matter": true`), which changes nothing for its local API; the box says
+"Matter", the model is still S3PL-00112EU (`app` PlugSG3).
+
 ## ✍️ How to write a template
 
 For a device whose **protocol the hub already speaks** (an adapter
 exists). A new protocol needs an adapter first (next section).
 
 1. **Pick the adapter** that speaks the device's protocol (`wled`,
-   `lg-webos`). Its module comment in `adapters/` says which inputs it
-   reads (`host`, …), which actions it offers (`pair`) and which
-   capabilities it can report.
+   `lg-webos`, `wiz`). Its module comment in `adapters/` says which inputs
+   it reads (`host`, …), which actions it offers (`pair`) and which
+   capabilities it can report. A device with a plain **HTTP + JSON** API
+   needs no adapter: use `http` and describe the API in an `http` block
+   (see The generic HTTP adapter; copy `shelly-plug-gen3.json`).
 2. **Copy the closest template** from `linux_a7/backend_daemon/templates/`
    to `<your-id>.json`. Give it a new `id` (1-40 of `a-z 0-9 -`), `version: 1`,
    a `name` and `description` people understand, and its `category`.
@@ -447,8 +589,9 @@ exists). A new protocol needs an adapter first (next section).
    Mark optional ones `"required": false`.
 5. **Discovery:** if the device announces itself, a matcher that `fill`s the
    inputs (`"host": "{address}"`) and the identity's value (`"mac":
-   "{txt.mac}"`). Find its mDNS service name with `avahi-browse -art` (on the
-   board: the PC gets no multicast here).
+   "{txt.mac}"`), and a `match` if other devices answer the same way. Find
+   what it announces with `avahi-browse -art`, or add it to
+   `discovery::tests::live_discovery` and run that.
 6. **Identity:** a value that survives an IP change: `{mac}`, `{uuid}`, a
    serial. Without one, the device is only known by its address.
 7. **Setup:** a `guided` variant (`discover` → … → `test`) when there's
@@ -501,7 +644,9 @@ Templates only come from the image for now (no uploading at run time).
    Slint and Flutter clients.
 8. **P1 completed in #75:** UDP discovery, UDP/TCP toolkit, and a generic
    HTTP adapter (commands described in the template, no Rust) for simple
-   devices.
+   devices. The template-only device is a **Shelly Plug S Gen3** (owned)
+   rather than the Gen1 / Tasmota first planned; WiZ polls instead of
+   registering for pushes (one more open port, renewed every few seconds).
 9. **Actions are generic (#44):** one `device_action` request for every
    one-off thing a device can do (a remote's button, a list), checked in
    one place, so the IR blaster (#42), vacuums (#45) and blinds (#77) reuse

@@ -34,7 +34,7 @@ one adapter, hundreds of brands — and big enough for its own issue.
 
 | Pattern | Framework (wizard, steps, secrets) | Devices working |
 |---|---|---|
-| **P1** | ✅ | **WLED** (verified). Every other P1 protocol needs its adapter; [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) adds UDP broadcast discovery, UDP/TCP helpers and a **generic HTTP adapter** (simple devices with only a template) |
+| **P1** | ✅ | **WLED**, **WiZ** and **Shelly Plug S Gen3** (all verified on real devices). [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) ✅ added UDP broadcast + multicast discovery, UDP/TCP helpers and the **generic HTTP adapter**: a simple HTTP device needs only a template (the Shelly has no Rust of its own). Other P1 protocols (LIFX, Yeelight, Govee, old Kasa) need their adapter, on that toolkit |
 | **P2** | ✅ (`secret` inputs, `form` step) | none yet: first with the camera (#43) |
 | **P3** | ✅ (`confirm_on_device`, `code_from_device`, pair again, TLS pinning, Wake-on-LAN) | **LG webOS TV** (verified, OLED48A1) |
 | **P4, P5** | format only (`vendor_login`) | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) |
@@ -65,14 +65,14 @@ template format ([[Device-Templates]]) has a field or step for each answer.
 | 1 | SmartConfig | step `smartconfig`, only when nothing else exists, with a warning | [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71) | ESP32 + example |
 | 1 | WPS, device menu | `info` step | #40 | – |
 | 2 | mDNS, SSDP | discovery service | **#40** | WLED, LG TV |
-| 2 | UDP broadcast | same service | [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) | simulated WiZ |
+| 2 | UDP broadcast | same service, from UDP 50191 | **[#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75)** ✅ | WiZ bulb |
 | 2 | WS-Discovery | same service | with the camera template (#43) | Tapo camera |
 | 2 | Network scan, MAC manufacturer, port probe | `network_scan`, `port_probe` | [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) | the LAN |
 | 2, 3 | Device announces itself / connects to the hub | hub services: MQTT broker, webhook receiver (+ firewall) | [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72) | WLED over MQTT, Tasmota/ESPHome |
 | 3 | Hub → device | per-device adapter task | **#40** | WLED, LG TV |
-| 3 | Device broadcasts | multicast listeners | [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) | – |
+| 3 | Device broadcasts | multicast listeners (`udp_multicast`) | **[#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75)** ✅ | simulated (no device yet) |
 | 3, 5 | Vendor cloud, 2FA, OAuth | `vendor_login` (+ OAuth device-code login) | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) | EZVIZ, Roborock, Tapo camera |
-| 4 | Protocols | adapter toolkit: HTTP, WebSocket (plain and TLS-pinned), Wake-on-LAN, MAC from ARP **(#40)**; UDP/TCP ([#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75)) | grows | – |
+| 4 | Protocols | adapter toolkit: HTTP, WebSocket (plain and TLS-pinned), Wake-on-LAN, MAC from ARP **(#40)**; UDP request, TCP lines/frames, generic HTTP adapter (**[#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75)** ✅) | grows | – |
 | 5 | Self-signed TLS | `tls: "tofu"`, fingerprint stored with the device | **#40** (newer LG TVs) | LG TV |
 | 5 | Revoked / expired access | `online: "unauthorized"` + `reauth` steps | **#40** | LG TV |
 | 6 | Sleeping battery devices | `power: "battery"`, `report_interval_s` → "last seen" | [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72) | ESP32 in deep sleep |
@@ -88,7 +88,7 @@ template format ([[Device-Templates]]) has a field or step for each answer.
 | Device | Local protocol | Discovery | Pattern |
 |---|---|---|---|
 | WLED (ESP LED controllers) | HTTP JSON + WebSocket | mDNS `_wled._tcp` | P1 |
-| Philips WiZ | UDP JSON, port 38899 | UDP broadcast | P1 |
+| Philips WiZ | UDP JSON, port 38899 | UDP broadcast | P1 ✅ `wiz` |
 | LIFX | binary UDP 56700 | UDP broadcast | P1 |
 | Yeelight | TCP JSON 55443 ("LAN control" on in its app) | multicast 1982 | P1 |
 | Govee | UDP multicast ("LAN control" on in its app) | multicast | P1 |
@@ -100,7 +100,7 @@ template format ([[Device-Templates]]) has a field or step for each answer.
 ### Plugs, switches, relays, covers, energy
 | Device | Local protocol | Discovery | Pattern |
 |---|---|---|---|
-| Shelly Gen2+ | JSON-RPC over HTTP/WebSocket | mDNS `_shelly._tcp` | P1/P2 |
+| Shelly Gen2+ | JSON-RPC over HTTP/WebSocket | mDNS `_shelly._tcp` | P1/P2 (Plug S Gen3 ✅ template only, generic `http`; with a password: later) |
 | Shelly Gen1 | HTTP REST + CoIoT | mDNS | P1/P2 |
 | Tasmota / ESPHome (DIY) | HTTP, MQTT / ESPHome native API | mDNS `_esphomelib._tcp` | P1 / P2 |
 | Sonoff | eWeLink LAN (encrypted) / DIY mode REST 8081 | mDNS `_ewelink._tcp` | P4 / P1 |
@@ -166,7 +166,7 @@ stick like Zigbee's could add it later).
 
 | Way | Covers | Issue |
 |---|---|---|
-| WiFi / LAN, local (P1–P3) | WLED ✅, LG TV ✅, Shelly, WiZ, Tasmota / ESPHome, Yeelight… | #40 ✅, #44 ✅, [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) |
+| WiFi / LAN, local (P1–P3) | WLED ✅, LG TV ✅, WiZ ✅, Shelly plug ✅ (template only), Tasmota / ESPHome, Yeelight… | #40 ✅, #44 ✅, [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) ✅ |
 | **IR** (ESP32 blaster) | anything with an IR remote: TVs, AC / heat pumps (full state), heaters, fans, LED strips, audio; with or without the original remote (code finder) | [#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42): learned buttons ✅, verified on an LG TV ([[IR-Blaster]]); code library + finder ✅ [#82](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/82) (LED strip, LG TV found without remote); AC [#83](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/83): open |
 | **Zigbee** (USB coordinator) | thousands of cheap sensors, bulbs, plugs, switches, blinds | [#46](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/46) |
 | **Matter** (WiFi, then Thread) | every new certified device, any brand | [#79](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/79) |
@@ -176,7 +176,7 @@ stick like Zigbee's could add it later).
 | Wired on the hub (M4) | relays, LED strips | [#41](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/41) |
 | Getting devices onto WiFi, battery devices, silent devices | onboarding, MQTT broker, network scan | [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71), [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72), [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) |
 
-**Order of work:** #77 capabilities (no hardware) → #42 IR ✅ → #82 IR code library ✅ → #75 P1 →
+**Order of work:** #77 capabilities (no hardware) → #42 IR ✅ → #82 IR code library ✅ → #75 P1 ✅ →
 #46 Zigbee → #47 automations → #79 Matter → #74 accounts (+ #43, #45) →
 #80 433 MHz, #81 BLE → #41 wired, #71–#73. The test hardware for each is
 in the table below.
@@ -207,7 +207,7 @@ in #41.
 | – | ESP32-CAM boards | camera work (#43) |
 | P6 | *(to order: Tapo P110M; for Thread a USB Thread radio + a Thread device)* | Matter, #79 |
 | IR | ESP32-S3 N16R8 ×2, CHQ1838 receiver, 2N2222, IR LEDs (owned); wiring + soldered add-on board: [[IR-Blaster-Hardware]] | #42 |
-| P1 | *(to order)* WiZ colour bulb, Shelly Plug S Gen3, ESP32-C3 + SHT31 (Tasmota); optional Yeelight | #75 |
+| P1 | WiZ colour bulbs ×3 (ESP25_SHRGB_01), Shelly Plug S Gen3 (owned): #75 ✅ verified. *(optional)* ESP32-C3 + SHT31 (Tasmota), Yeelight | #75 |
 | Zigbee | *(to order)* SONOFF ZBDongle-E, SNZB-02D sensor, IKEA TRÅDFRI colour bulb, metering plug | #46 |
 | Thread | *(to order)* nRF52840 Dongle, Aqara W100 / Eve Weather | #79 |
 | 433 MHz | *(to order)* ESP32 + CC1101, a remote socket set | #80 |
