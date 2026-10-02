@@ -118,8 +118,9 @@ a message a person can act on.
 | `{"action":"command","id":"lamp-1","capability":"dimmer","value":{"level":30}}` | `{"type":"device","device":{...}}` (the device afterwards) |
 | `{"action":"device_action","id":"tv","capability":"remote","name":"press","args":{"button":"UP"}}` (#44) | `{"type":"action_result","result":{…}}`: see Actions below |
 | `{"action":"subscribe"}` | `{"type":"ack"}`, then events |
-| `{"action":"get_settings"}` | `{"type":"settings","mode":"dark","accent":"sky","density":"comfortable","time_zone":"UTC"}` (#39) |
-| `{"action":"set_settings","mode":"light","time_zone":"Europe/Bucharest"}` (any of the four, only those change) | `{"type":"settings",...}` (all four, afterwards) |
+| `{"action":"get_settings"}` | `{"type":"settings","mode":"dark","accent":"sky","density":"comfortable","time_zone":"UTC","latitude":44.43,"longitude":26.1}` (#39; latitude/longitude #47, absent until set) |
+| `{"action":"set_settings","mode":"light","time_zone":"Europe/Bucharest"}` (any of them, only those change) | `{"type":"settings",...}` (all, afterwards) |
+| Scenes and automations (#47): `list_automations`, `save_scene`, `capture_scene`, `run_scene`, `delete_scene`, `save_automation`, `set_automation_enabled`, `run_automation`, `delete_automation`, `get_automation_log` | see [[Automations]]; events `automations_changed`, `automation_ran` |
 
 **Replies come in order, but nothing waits for a slow device.** A command
 or action to hardware can take seconds (an unplugged WLED: 5 s until

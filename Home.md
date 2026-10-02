@@ -138,6 +138,7 @@ To maintain a clean tracking environment for development, all project elements a
 * **Device Model and Protocol v2** (capabilities, validation, the WebSocket API the app uses, AWS shadow format, migration): [[Device-Model]]
 * **Local Security** (pairing with code/QR, per-client keys, `wss://`, certificate pinning, Remove): [[Local-Security]]
 * **Device Templates** (#40: template format, setup step types, adapters, the backend-driven wizard, secrets): [[Device-Templates]]
+* **Scenes and Automations** (#47: scenes, triggers/conditions/steps, loop protection, sunrise/sunset, the log, the touchscreen editor, running scenes from the cloud): [[Automations]]
 * **Device Catalog** (what WiFi/LAN devices the hub can talk to, the six setup patterns, local vs cloud, test devices, adapter priority): [[Device-Catalog]]
 * **IR Blaster** (#42: add it, teach buttons; firmware, protocol, pairing and mutual TLS, testing, what's left): [[IR-Blaster]]
 * **IR Blaster Hardware** (#42: ESP32-S3 breadboard schematic, parts, which leg is which, checks before power-up): [[IR-Blaster-Hardware]]
