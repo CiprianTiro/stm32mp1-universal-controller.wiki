@@ -176,7 +176,7 @@ stick like Zigbee's could add it later).
 | Wired on the hub (M4) | relays, LED strips | [#41](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/41) |
 | Getting devices onto WiFi, battery devices, silent devices | onboarding, MQTT broker, network scan | [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71), [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72), [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) |
 
-**Order of work:** #77 capabilities (no hardware) → #42 IR ✅ → #82 IR code library ✅ → #75 P1 ✅ →
+**Order of work:** #77 capabilities (no hardware) ✅ → #42 IR ✅ → #82 IR code library ✅ → #75 P1 ✅ →
 #46 Zigbee → #47 automations → #79 Matter → #74 accounts (+ #43, #45) →
 #80 433 MHz, #81 BLE → #41 wired, #71–#73. The test hardware for each is
 in the table below.
@@ -184,15 +184,18 @@ in the table below.
 ## 🧩 Capabilities this list needs
 
 Today: `switch`, `dimmer`, `color`, `sensor`, **`media`** (volume, mute,
-input since #40; the app on screen and the channel since #44) and
-**`remote`** (buttons, keyboard; #44), plus device **actions** (press a
-button, list and search channels, launch an app) ([[Device-Model]]). Still
-needed: **`cover`** (position, open/close/stop), **`climate`** (mode,
-target temperature, fan), **`lock`** and **`energy`** (power W, energy
-kWh), all in [#77](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/77);
+input since #40; the app on screen and the channel since #44),
+**`remote`** (buttons, keyboard; #44), and since
+[#77](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/77)
+**`cover`** (position, open/close/stop), **`climate`** (mode, target
+temperature, fan), **`lock`** (with the unlock rule) and **`energy`**
+(power W, energy kWh, voltage, current), plus device **actions** (press a
+button, list and search channels, launch an app, open/close/stop a cover)
+([[Device-Model]]). The cards for all of them are drawn from the
+capability alone. Real devices for cover / climate / lock come with their
+adapters; `energy` is already used by the Shelly plug. Still needed:
 **`vacuum`** (start/stop/dock, status) in #45; **`camera`** (stream,
-snapshot) in #43; IR remotes in #42 (reusing `remote`); the color picker
-in #41.
+snapshot) in #43; the color picker in #41.
 
 ## 🧪 Test devices in the project
 

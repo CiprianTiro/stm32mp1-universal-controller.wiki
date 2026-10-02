@@ -301,8 +301,9 @@ anything more complex keep adapters of their own (WLED, the LG TV).
     { "path": "/rpc/Switch.GetStatus?id=0",
       "read": {
         "switch.on": "output",
-        "sensor.power":  { "path": "apower", "unit": "W" },
-        "sensor.energy": { "path": "aenergy.total", "unit": "Wh", "scale": 1 }
+        "energy.power_w": "apower",
+        "energy.energy_kwh": { "path": "aenergy.total", "scale": 0.001 },
+        "sensor.temperature": { "path": "temperature.tC", "unit": "°C" }
       } }
   ],
   "commands": {                                   // one request per settable capability
@@ -321,7 +322,7 @@ anything more complex keep adapters of their own (WLED, the LG TV).
 | Part | Rules |
 |---|---|
 | JSON paths | dot-separated keys and list indexes: `aenergy.total`, `lights.0.ison` |
-| `read` targets | `switch.on`, `dimmer.level` (0-100), `color.hex` (`"FF8800"` or `"#FF8800"`), `sensor.<reading>` (any name, with `unit` and `scale`). Lenient: an "on" may be `true`, `1`, `"ON"`; a number may be text. |
+| `read` targets | `switch.on`, `dimmer.level` (0-100), `color.hex` (`"FF8800"` or `"#FF8800"`), `sensor.<reading>` (any name, with `unit` and `scale`), `energy.power_w` / `energy_kwh` / `voltage_v` / `current_a` (#77; `scale` for other units: Wh → kWh is `0.001`). Lenient: an "on" may be `true`, `1`, `"ON"`; a number may be text. |
 | `commands` | `method` (`GET` default, `POST`, `PUT`), `path`, optional JSON `body`. Placeholders: switch `{on}`, dimmer `{level}`, color `{hex}` `{r}` `{g}` `{b}` (a white temperature arrives as its RGB), plus any of the device's settings (`{host}`, an input). |
 | `bool` | how `{on}` is written: `["OFF", "ON"]` for Tasmota (default `false` / `true`) |
 | body values | a string that is exactly one placeholder (`"{level}"`) becomes the value itself, a number or true/false; other strings get text substituted |
@@ -559,8 +560,9 @@ Run by the **generic HTTP adapter**: no Rust of its own. Found by mDNS
 `_shelly._tcp` with `match` `txt.app = PlugSG3`; identity `{shelly_id}`:
 the mDNS name (`shellyplugsg3-d885ac1fb048`) is the same id the test step
 reads from `/shelly`, so IP auto-update works. State from
-`/rpc/Switch.GetStatus?id=0` every 10 s: `switch` and a `sensor` with power
-(W), voltage (V), current (A), energy (Wh) and temperature (°C). Command:
+`/rpc/Switch.GetStatus?id=0` every 10 s: `switch`, `energy` (power,
+voltage, current, energy in kWh; since #77, template version 2 -- before,
+these were `sensor` readings) and a `sensor` with the plug's temperature. Command:
 `/rpc/Switch.Set?id=0&on={on}`. The test step refuses a plug with a
 password set (`auth_en`), with a sentence saying how to remove it.
 

@@ -51,10 +51,37 @@ device-specific code: `switch` → toggle, `dimmer` → level bar, `color` → s
 | `media` (#40, #44) | `{"volume": 12, "muted": false, "input": "TV", "inputs": [{"id": "TV", "label": "Live TV"}, {"id": "HDMI_1", "label": "HDMI 1"}], "app": {"id": "com.webos.app.livetv", "label": "Live TV"}, "channel": {"id": "…", "number": "5", "name": "Pro TV"}}` | volume 0–100; `input` ≤ 64 chars, `""` = none of the inputs (an app); `inputs`, `app` (what's on screen) and `channel` (only while watching TV) come from the device and are **ignored in commands** (send volume, muted, input). Apps and channels are *chosen* with actions (below). | TVs (power is `switch`) |
 | `remote` (#44) | `{"buttons": ["UP", "DOWN", "OK", …], "keyboard": true}` | **read-only**: the device says which buttons it has (names from the hub's list, the same for every brand: `UP DOWN LEFT RIGHT OK BACK HOME MENU EXIT INFO VOLUME_UP VOLUME_DOWN MUTE CHANNEL_UP CHANNEL_DOWN PLAY PAUSE STOP REWIND FAST_FORWARD 0–9 RED GREEN YELLOW BLUE`) and whether text can be typed into it. Buttons are *pressed* with actions. With `"learn": true` (#42) the buttons are **taught** and may have any name ("Power", "Brighter"; 1–24 characters, at most 100 buttons). | TVs; IR blaster devices (#42, `learn: true`) |
 
-`vacuum` (#45), `camera` (#43), `cover`, `climate`, `lock`, `energy` (#77)
-come with their devices. Adding a capability in `device.rs` takes a state struct, `impl
-Capability` (name, settable, `check`), a field in `Capabilities`, and one
-line in `set_capability`. Nothing else changes.
+| `cover` (#77) | `{"position": 40, "moving": "stopped", "can_position": true}` | `position` 0 (closed) – 100 (open), `null` = not known; `moving` `opening` / `closing` / `stopped` and `can_position` come **from the device**. A client sends `{"position": N}`, and only to a cover with `can_position`; every cover is opened / closed / stopped with **actions** (below). | blinds, shutters, curtains, garage doors |
+| `climate` (#77) | `{"mode": "cool", "target": 22.5, "current": 26.1, "fan": "auto", "modes": ["off", "heat", "cool", "auto", "dry"], "fans": ["auto", "low", "high"], "min": 16, "max": 30, "step": 0.5}` | modes from `off heat cool auto dry fan`, fans from `auto quiet low medium high turbo`; `target` in °C within `min`–`max`. `modes`, `fans`, `min`, `max`, `step` and `current` (the room's temperature, absent if not measured) come **from the device**; a client sends `mode`, `target` and optionally `fan` (left out = unchanged), checked against what the device offers | air conditioners, heat pumps, thermostats |
+| `lock` (#77) | `{"state": "locked"}` | `locked`, `unlocked`, `jammed`, `unknown` (the last two only from the device). **Unlocking needs `"confirmed": true`** in the command: see The unlock rule. | door locks |
+| `energy` (#77) | `{"power_w": 40.2, "energy_kwh": 1.234, "voltage_v": 230.1, "current_a": 0.18}` | only `power_w` required; numbers, only power may be negative (an inverter, a meter feeding the grid); **read-only** for clients | metering plugs (the Shelly plug), energy meters, inverters, EV chargers |
+
+`vacuum` (#45), `camera` (#43) come with their devices. Adding a
+capability in `device.rs` takes a state struct, `impl Capability` (name,
+settable, `check`, and `from_client` if parts of it only come from the
+device), a field in `Capabilities`, and one line in `set_capability`.
+Nothing else changes. Clients ignore capabilities they don't know, so an
+older screen or app keeps working when a new one appears.
+
+**Commands keep what only the device knows (#77).** A client's command is
+merged with the current state first: a climate command keeps the device's
+modes, range and room temperature; a cover command keeps `moving` and
+`can_position`. A client can't widen a range or claim a cover is moving.
+
+### 🔐 The unlock rule (#77)
+
+Opening a door must never happen by accident: a stray tap, a confused
+automation, a replayed cloud message. So:
+
+- A command that **unlocks** must say `{"state": "unlocked", "confirmed":
+  true}`. Every client asks the person first ("Unlock Front door?") and
+  only then sends it; the hub refuses an unlock without it, whoever sends
+  it (touchscreen, app, cloud). `confirmed` is never stored.
+- **Locking** needs no confirmation (it's the safe direction).
+- **Automations (#47) never unlock** unless the person allowed it for that
+  lock, explicitly.
+- On the touchscreen, Unlock turns the card into "Unlock Front door?
+  Cancel / Unlock"; unanswered, the question goes away after 10 s.
 
 ### Source: where the truth is
 
@@ -82,7 +109,7 @@ a message a person can act on.
 
 | Request | Reply |
 |---|---|
-| `{"action":"hello"}` | `{"type":"hello","protocol":2,"capabilities":["switch","dimmer","color","sensor","media","remote"]}` |
+| `{"action":"hello"}` | `{"type":"hello","protocol":2,"capabilities":["switch","dimmer","color","sensor","media","remote","cover","climate","lock","energy"]}` |
 | `{"action":"list_devices"}` | `{"type":"devices","devices":[ ...device... ]}` (sorted by id) |
 | `{"action":"get_device","id":"lamp-1"}` | `{"type":"device","device":{...}}`, or `"device":null` if unknown |
 | `{"action":"add_device","device":{...}}` | `{"type":"device","device":{...}}` |
@@ -107,7 +134,9 @@ match them by order. Cloud commands (AWS) don't wait for each other either.
 (pressing a button; asking for a list); any state change they cause comes
 as a `device_changed` event. Checked by the hub before the device sees
 them (an unknown button or a device without the capability is refused
-with a sentence). Virtual devices have none.
+with a sentence). Virtual devices have none, except a cover's open /
+close / stop (#77), which a virtual cover plays out at once (position 100
+/ 0 / unchanged), so the card can be tried without a motor.
 
 | Capability | `name` | `args` | `result` |
 |---|---|---|---|
@@ -126,6 +155,7 @@ with a sentence). Virtual devices have none.
 | `media` | `launch` | `{"app": "netflix"}` | `{}` |
 | `media` | `channels` | `{"query"?: "pro", "offset"?: 0, "limit"?: 100}` (limit ≤ 500) | `{"channels": [{"id","number","name"}, …], "total": 7}`: one page of the matching channels |
 | `media` | `tune` | `{"channel": "<id from channels>"}` | `{}` |
+| `cover` (#77) | `open`, `close`, `stop` | – | `{}`: the movement then shows as `device_changed` (`moving`, then the new `position`) |
 
 **The channel search** works the same for every TV: digits find channel
 **numbers** starting with them (the exact one first); any text finds
