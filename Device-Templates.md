@@ -174,11 +174,12 @@ case-insensitive), `{json.<path>}` (a JSON UDP answer, e.g.
 | `udp_broadcast` | devices answering a UDP probe (WiZ, LIFX, old Kasa): `{"method": "udp_broadcast", "port": 38899, "probe": "{\"method\":\"getPilot\",\"params\":{}}", "fill": {"host": "{address}", "mac": "{json.result.mac}"}}` | ✅ #75 |
 | `udp_multicast` | devices announcing themselves to a multicast group, the hub only listens (Yeelight: `"group": "239.255.255.250", "port": 1982`) | ✅ #75 (no template uses it yet) |
 | `ws_discovery` | ONVIF cameras | *later*, with the camera template (#43) |
-| `network_scan`, `port_probe` | devices that **announce nothing** | *later*, [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) |
+| `network_scan` | devices that **announce nothing**, by the maker in their MAC address: `{"method": "network_scan", "manufacturers": ["TP-Link"], "fill": {"host": "{address}", "mac": "{mac}"}}`; values `{address}`, `{mac}` (`aa:bb:..`), `{mac_hex}` (`aabb..`), `{manufacturer}`, `{interface}` | ✅ [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) (no template uses it alone yet) |
+| `port_probe` | of the scanned hosts (optionally only some `manufacturers`), those answering on TCP `port`; with `get`, that page's JSON reply as `{json.<path>}`: `{"method": "port_probe", "port": 80, "manufacturers": ["Espressif"], "get": "/json/info", "match": {"json.brand": "WLED"}, "fill": {"host": "{address}", "name": "{json.name}", "mac": "{json.mac}"}}` | ✅ [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73): WLED, Shelly plug, LG TV |
 | `device_announce` | a device knocking on the hub's MQTT broker without a login: `{"method": "device_announce", "match": {"client_kind": "DVES"}, "fill": {"name": "{client_id}"}}`; values `{address}`, `{client_id}`, `{client_kind}` (the client ID up to its first `_` or `-`) | ✅ #72 ([[Hub-Device-Services]]) |
 | `cloud_list` | the devices in a vendor account | *later*, [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) |
 
-**`match`** (on `mdns`, `ssdp`, `udp_broadcast`, `udp_multicast`): values a
+**`match`** (on every method but `ws_discovery` and `cloud_list`): values a
 sighting must have to be **this** template's device, compared as text.
 Every Shelly answers the mDNS service `_shelly._tcp`; the plug template
 only takes the plugs:
@@ -215,6 +216,64 @@ hub always sends SSDP searches from **UDP 50190** (`discovery::SSDP_PORT`)
 and UDP probes from **UDP 50191** (`discovery::UDP_PORT`), both opened in
 `hub-firewall.nft`; keep them equal. mDNS uses 5353, open already. A
 template with `udp_multicast` needs its port opened there too.
+
+#### Network scan and port probe (#73)
+
+For devices that **announce nothing** (a camera, a plug with its vendor's
+firmware, a WLED with mDNS switched off). `netscan.rs`, in two steps:
+
+1. **Who is there.** Every device on the hub's network must answer ARP
+   ("who has 192.168.1.50?"), or nothing could reach it. The kernel asks
+   that by itself whenever we send a packet to an address it doesn't know
+   yet, and keeps the answers in its neighbour table, which any program
+   can read (`/proc/net/arp`). So the hub sends one 1-byte UDP packet to
+   port 9 ("discard") of every address of its subnet, waits 3 s, reads
+   the table. **No raw socket, no ping, no root**: `backend_daemon` needs
+   no new permission ([[Hardening]]). A second pass goes to the addresses
+   that didn't answer: an ESP32 in WiFi power save slept through all
+   three ARP questions of the first one on the home LAN.
+2. **Who made it.** The first 3 bytes of a MAC are the maker's OUI.
+   `oui.rs` looks them up in `oui_table.rs`, a trimmed copy of the IEEE
+   list (36 smart-home vendors, ~3100 blocks, ~25 KB), **generated** by
+   `tools/gen_oui.py` -- run it again per release (its header says how).
+   It's the maker of the **network chip**: a Tuya plug, a Sonoff and a
+   WLED all say "Espressif". A random per-network MAC (phones) says
+   `private address`.
+3. **What is it** (`port_probe`): only the scanned hosts of the wanted
+   makers get a TCP connect to the port, 8 at a time, 1.5 s timeout; with
+   `get`, a GET of that page, whose JSON reply `match` checks.
+
+**Gentle on the network** -- a hub must never look like an attacker's
+port scanner: only the hub's own subnet (a /22 at most, else its own
+/24; never the setup hotspot `uap0`), one packet every 10 ms (a /24 takes
+~11 s with both passes), **only when asked** (`discover_now`: the
+wizard's search, "Search again" -- never on the 5-minute timer), at most
+once a minute whoever asks.
+
+**One device, found two ways** (the TV by SSDP with its UUID and by its
+port 3000) is **one** inbox entry: the one with an identity wins, and a
+device's own announcement (its mDNS name "WLED-dk2wled") wins over a
+probe's ("WLED").
+
+**Re-find by MAC.** Every 5 minutes the hub reads the neighbour table (no
+packet sent): an **online** device's MAC is kept in its config as `mac`
+(once); an **offline** device whose MAC (config `mac`, or an identity
+that is a MAC) is at another address gets that address and its adapter
+restarted. Not in the table: the network is swept, at most every 30
+minutes (a device that is simply switched off would otherwise make the
+hub sweep forever). **Guard:** some WiFi repeaters answer ARP for
+everyone behind them with their own MAC; a MAC at more than one address,
+or at an address another added device has, is never learned or followed.
+Verified on the DK2: a WLED given a new address by a router reservation
+was followed within 20 s of the next check:
+`discovery: led-strip (MAC b8:d6:1a:6b:33:ac) moved from 192.168.1.144 to 192.168.1.150, following it`.
+
+**Who is on the network:** `network_hosts` over the WebSocket
+(`python3 tools/hub_ws.py <board> hosts`) lists the neighbour table with
+makers, no packet sent -- for a person looking for a device by hand.
+
+**On the dev PC:** `cargo test live_scan -- --ignored --nocapture` sweeps
+the PC's own networks and prints who answered.
 
 **On the dev PC:** `cargo test live_discovery -- --ignored --nocapture`
 runs mDNS (WLED, Shelly), SSDP (LG) and the WiZ probe against the real LAN

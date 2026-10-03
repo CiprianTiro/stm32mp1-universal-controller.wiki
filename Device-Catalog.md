@@ -67,7 +67,7 @@ template format ([[Device-Templates]]) has a field or step for each answer.
 | 2 | mDNS, SSDP | discovery service | **#40** | WLED, LG TV |
 | 2 | UDP broadcast | same service, from UDP 50191 | **[#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75)** ✅ | WiZ bulb |
 | 2 | WS-Discovery | same service | with the camera template (#43) | Tapo camera |
-| 2 | Network scan, MAC manufacturer, port probe | `network_scan`, `port_probe` | [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) | the LAN |
+| 2 | Network scan, MAC manufacturer, port probe, re-find by MAC | `network_scan`, `port_probe` ([[Device-Templates]] Discovery) | **[#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73)** ✅ | the LAN: WLED, Shelly, LG TV, Tapo camera seen as TP-Link |
 | 2, 3 | Device announces itself / connects to the hub | hub services: MQTT broker, webhook receiver (+ firewall) | [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72) | WLED over MQTT, Tasmota/ESPHome |
 | 3 | Hub → device | per-device adapter task | **#40** | WLED, LG TV |
 | 3 | Device broadcasts | multicast listeners (`udp_multicast`) | **[#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75)** ✅ | simulated (no device yet) |
