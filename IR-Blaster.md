@@ -64,6 +64,71 @@ remotes share codes: the astronaut's **Power** (`NEC 0x00/0x45`) is a
 **colour** on the LED strip. A blaster next to its own device, pointing at
 it, avoids that.
 
+## 🔌 Powered by a plug (#99)
+
+IR goes one way: the hub only **assumes** what an IR device does. Pair it
+with the **plug it's plugged into**, and the hub gets more control, and,
+with a plug that **measures power**, knows what the device is really doing
+([#99](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/99),
+backend `power_link.rs`). Tested 2026-10-07 on the DK2 with the IR LED strip
+on an EZVIZ T30-10B.
+
+**Set up:** the device → its details page → **Powered by** → pick the plug →
+optionally **Cut the power when off** and the **time it needs after the power
+comes on** (1–30 s) → **Save**. From the PC:
+`python3 tools/hub_ws.py <hub> power-link <id> <plug id> [cut] [delay_s]`
+(`none` undoes it).
+
+**Master power** (any plug). Every on/off goes through it: screen, app,
+cloud, scenes, automations.
+
+| Command | What the hub does |
+|---|---|
+| On | plug off? switch it on, wait the start time; then the IR "on" (an IR light: its On/Power button; any other device: the remote's On, or Power if needed) |
+| Off | the IR "off"; then, with **Cut the power when off**, the plug off (no standby draw) |
+
+A plug that's off means the device is off. A device with **no Off or Power
+button** can only be switched off by cutting the plug (the page says so).
+
+**Confirmed state** (a plug that measures: Shelly, EZVIZ T30-10B, Tasmota
+with metering). The same page, **Know when it's really on**:
+
+1. Make sure the device is **off** (with its remote if needed), tap
+   **Measure off**.
+2. Tap **Switch on and measure**: the hub switches it on and measures.
+
+The hub keeps the line between the two (with a margin of a quarter of the gap
+each side, so a reading in between changes nothing). From then on:
+
+* its on/off **follows the plug's measurement**, also when someone uses the
+  original remote;
+* a single **Power toggle** button becomes safe: it's pressed only when the
+  measured state says it's needed;
+* after each command the hub **checks the power changed**; if not, it sends
+  the code **once more**; if still nothing, the card says so ("didn't switch
+  off (the plug measures 6 W)").
+
+The card shows **"Power: confirmed by the plug"** or **"Power: assumed"**.
+
+**How fast** depends on the plug's reading, not the hub: a **Shelly** (local)
+answers "read now" in ~3 s; an **EZVIZ** plug uploads its power to EZVIZ's
+cloud only every 20–25 s, so its confirmation (and each learning step) takes
+**about half a minute**. The tile switches at once either way.
+
+> **Bugs found on hardware (2026-10-07), EZVIZ plug:**
+> 1. **Learned from old readings:** the hub measured ~8 s after each step and
+>    got the cloud's previous value (off 0 W / on 3.1 W, really 0 / 15.6 W).
+>    → each plug's reading delay is known (cloud 30 s, local 3 s); a cloud
+>    plug is asked at the END of it.
+> 2. **"Didn't switch" from an old reading** sent the Power toggle again,
+>    switching the strip back. → the check watches the reading for the plug's
+>    delay and accepts as soon as the change shows; only then sends again.
+> 3. **Several taps = several checks**, each sending again (ten at once). →
+>    only the newest command's check acts.
+> 4. Found by a test: learning "off" by *sending* off fails for a device with
+>    only a Power toggle that came back on by itself. → the person makes it
+>    off; the hub only measures.
+
 ## 📚 Code library (#82)
 
 For devices without their remote ([#82](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/82)). Verified 2026-10-01 on the
@@ -290,6 +355,8 @@ more to the LED strip.
 7. [#88](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/88) **"Change WiFi"** on an added blaster's details page (only the
    Bluetooth part, keeping the device and its buttons). Later: a label with
    the pairing code as text + QR code.
+
+Also done since: **powered by a plug** ([#99](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/99), 2026-10-07): master power and confirmed state, see [Powered by a plug](#-powered-by-a-plug-99).
 
 Finished for #42 on 2026-10-01: parts list + schematic **in the repo**
 (`firmware_ir_blaster/hardware/`) and the LG TV test.
