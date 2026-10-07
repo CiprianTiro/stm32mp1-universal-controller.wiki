@@ -30,14 +30,14 @@ express them — not the brands.
 only way to control something important. **P6 (Matter)** is strategic —
 one adapter, hundreds of brands — and big enough for its own issue.
 
-### Status (2026-09-28, after #40)
+### Status (2026-10-07, after #74)
 
 | Pattern | Framework (wizard, steps, secrets) | Devices working |
 |---|---|---|
 | **P1** | ✅ | **WLED**, **WiZ** and **Shelly Plug S Gen3** (all verified on real devices). [#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75) ✅ added UDP broadcast + multicast discovery, UDP/TCP helpers and the **generic HTTP adapter**: a simple HTTP device needs only a template (the Shelly has no Rust of its own). Other P1 protocols (LIFX, Yeelight, Govee, old Kasa) need their adapter, on that toolkit |
-| **P2** | ✅ (`secret` inputs, `form` step) | none yet: first with the camera (#43) |
+| **P2** | ✅ (`secret` inputs, `form` step) | **RTSP/ONVIF cameras** (Tapo C200 verified: pictures, live video, pan/tilt, motion), ESP32-CAM; [[Cameras]] |
 | **P3** | ✅ (`confirm_on_device`, `code_from_device`, pair again, TLS pinning, Wake-on-LAN) | **LG webOS TV** (verified, OLED48A1) |
-| **P4, P5** | format only (`vendor_login`) | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) |
+| **P4, P5** | ✅ `vendor_login` (email + password, one-time code, pick), saved accounts, Pair again ([#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74)) | **Roborock** S7 (P4, local; map opt-in from the cloud), **EZVIZ T30-10B** (P5, with consumption), **Tapo** camera settings (P4; refused by new firmware, [#102](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/102)); [[Vendor-Accounts]]. OAuth device code: [#101](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/101); Xiaomi token: [#103](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/103) |
 | **P6** | – | [#79](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/79): Matter controller, WiFi then Thread |
 
 ## 🔌 Connecting over WiFi: the seven questions
@@ -66,12 +66,12 @@ template format ([[Device-Templates]]) has a field or step for each answer.
 | 1 | WPS, device menu | `info` step | #40 | – |
 | 2 | mDNS, SSDP | discovery service | **#40** | WLED, LG TV |
 | 2 | UDP broadcast | same service, from UDP 50191 | **[#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75)** ✅ | WiZ bulb |
-| 2 | WS-Discovery | same service | with the camera template (#43) | Tapo camera |
+| 2 | WS-Discovery | same service | not needed so far: cameras are found by the network scan / port probe ([#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73)) | Tapo camera |
 | 2 | Network scan, MAC manufacturer, port probe, re-find by MAC | `network_scan`, `port_probe` ([[Device-Templates]] Discovery) | **[#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73)** ✅ | the LAN: WLED, Shelly, LG TV, Tapo camera seen as TP-Link |
 | 2, 3 | Device announces itself / connects to the hub | hub services: MQTT broker, webhook receiver (+ firewall) | [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72) | WLED over MQTT, Tasmota/ESPHome |
 | 3 | Hub → device | per-device adapter task | **#40** | WLED, LG TV |
 | 3 | Device broadcasts | multicast listeners (`udp_multicast`) | **[#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75)** ✅ | simulated (no device yet) |
-| 3, 5 | Vendor cloud, 2FA, OAuth | `vendor_login` (+ OAuth device-code login) | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) | EZVIZ, Roborock, Tapo camera |
+| 3, 5 | Vendor cloud, 2FA, OAuth | `vendor_login` ✅; OAuth device-code login: [#101](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/101) | **[#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74)** ✅ ([[Vendor-Accounts]]) | EZVIZ, Roborock, Tapo camera |
 | 4 | Protocols | adapter toolkit: HTTP, WebSocket (plain and TLS-pinned), Wake-on-LAN, MAC from ARP **(#40)**; UDP request, TCP lines/frames, generic HTTP adapter (**[#75](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/75)** ✅) | grows | – |
 | 5 | Self-signed TLS | `tls: "tofu"`, fingerprint stored with the device | **#40** (newer LG TVs) | LG TV |
 | 5 | Revoked / expired access | `online: "unauthorized"` + `reauth` steps | **#40** | LG TV |
@@ -107,7 +107,7 @@ template format ([[Device-Templates]]) has a field or step for each answer.
 | TP-Link Kasa | TCP 9999 (old) / KLAP (new) | UDP broadcast | P1 / P4 |
 | TP-Link Tapo plugs & bulbs | KLAP / secure passthrough | UDP broadcast | P4 |
 | Meross | local HTTP, key from cloud | mDNS | P4 |
-| **EZVIZ T30 plugs** | none local (cloud API only) | – | P5 |
+| **EZVIZ T30 plugs** | none local (cloud API only) | – | P5 ✅ (#74, [[Vendor-Accounts]]) |
 | Somfy TaHoma (blinds) | local API ("developer mode") | mDNS | P2/P3 |
 | Shelly EM, Fronius/SMA inverters | HTTP / Modbus TCP | – | P1 |
 | Wallboxes | OCPP (charger connects to the hub) | – | P2 |
@@ -128,16 +128,16 @@ template format ([[Device-Templates]]) has a field or step for each answer.
 ### Cameras (limited by the SoC having no video decoder, see #43)
 | Device | Local protocol | Discovery | Pattern |
 |---|---|---|---|
-| ONVIF / RTSP cameras | RTSP stream + ONVIF control | WS-Discovery | P2 |
-| **Tapo C-series** | RTSP/ONVIF (camera account); settings with the Tapo account password | WS-Discovery | P2 + P4 |
+| ONVIF / RTSP cameras | RTSP stream + ONVIF control | WS-Discovery | P2 ✅ (`rtsp-camera`) |
+| **Tapo C-series** | RTSP/ONVIF (camera account); settings with the Tapo account password | network scan (TP-Link MAC) | P2 ✅ + P4 (#74, [[Cameras]]) |
 | Reolink, Hikvision, Dahua | HTTP API + RTSP | WS-Discovery | P2 |
-| ESP32-CAM | HTTP MJPEG / own firmware | mDNS | P1 |
+| ESP32-CAM | HTTP MJPEG / own firmware | port probe (81) | P1 ✅ (`esp32-cam`) |
 | Ring, Nest, Arlo, Blink | cloud | – | P5 |
 
 ### Robot vacuums
 | Device | Local protocol | Pattern |
 |---|---|---|
-| **Roborock** | miIO UDP 54321 (token) *or* Roborock TCP 58867 (local key) — both keys from the cloud | P4 (two protocols, one category) |
+| **Roborock** | miIO UDP 54321 (token) *or* Roborock TCP 58867 (local key) — both keys from the cloud | P4 ✅ TCP verified on an S7 (#74, [[Vendor-Accounts]]); miIO token typed in, Xiaomi login [#103](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/103) |
 | Xiaomi, Dreame | miIO | P4 |
 | iRobot Roomba | local MQTT/TLS 8883 | P3 (hold HOME) |
 | Ecovacs | cloud | P5 |
@@ -170,14 +170,14 @@ stick like Zigbee's could add it later).
 | **IR** (ESP32 blaster) | anything with an IR remote: TVs, AC / heat pumps (full state), heaters, fans, LED strips, audio; with or without the original remote (code finder) | [#42](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/42): learned buttons ✅, verified on an LG TV ([[IR-Blaster]]); code library + finder ✅ [#82](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/82) (LED strip, LG TV found without remote); AC [#83](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/83): open |
 | **Zigbee** (USB coordinator) | thousands of cheap sensors, bulbs, plugs, switches, blinds | [#46](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/46) |
 | **Matter** (WiFi, then Thread) | every new certified device, any brand | [#79](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/79) |
-| Vendor accounts (P4 / P5) | Tapo camera, Roborock, EZVIZ, Tuya / Smart Life | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) (+ #43 camera, #45 vacuum) |
+| Vendor accounts (P4 / P5) | Tapo camera, Roborock, EZVIZ, Tuya / Smart Life | [#74](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/74) ✅ (+ #43 camera, #45 vacuum; [[Vendor-Accounts]], [[Cameras]]); follow-ups [#101](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/101)–[#103](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/103) |
 | **433 MHz radio** (ESP32 + CC1101 add-on) | RF remote sockets, blinds, doorbells, fans, RF LED-strip remotes, 433 MHz sensors | [#80](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/80) |
 | **Bluetooth LE** (the DK2's own radio) | BLE thermometers (Xiaomi, SwitchBot, Govee), plant sensors, BLE plugs, locks | [#81](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/81) |
 | Wired on the hub (M4) | relays, LED strips | [#41](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/41) |
 | Getting devices onto WiFi, battery devices, silent devices | onboarding, MQTT broker, network scan | [#71](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/71), [#72](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/72), [#73](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/73) |
 
 **Order of work:** #77 capabilities (no hardware) ✅ → #42 IR ✅ → #82 IR code library ✅ → #75 P1 ✅ →
-#46 Zigbee → #47 automations → #79 Matter → #74 accounts (+ #43, #45) →
+#46 Zigbee → #47 automations ✅ → #79 Matter → #74 accounts (+ #43, #45) ✅ → #99 "powered by" →
 #80 433 MHz, #81 BLE → #41 wired, #71–#73. The test hardware for each is
 in the table below.
 
@@ -194,18 +194,20 @@ button, list and search channels, launch an app, open/close/stop a cover)
 ([[Device-Model]]). The cards for all of them are drawn from the
 capability alone. Real devices for cover / climate / lock come with their
 adapters; `energy` is already used by the Shelly plug. Still needed:
-**`vacuum`** (start/stop/dock, status) in #45; **`camera`** (stream,
-snapshot) in #43; the color picker in #41.
+the color picker in #41. Added with #74: **`vacuum`** (start/stop/dock,
+status, modes, rooms, consumables, map), **`camera`** (snapshot, stream,
+live video, pan/tilt, presets) and **`options`** (a device's own on/off and
+choice settings: EZVIZ status light, Tapo night vision).
 
 ## 🧪 Test devices in the project
 
 | Pattern | Device | Used for |
 |---|---|---|
 | P1 | WLED on ESP32 boards | #40 reference (mDNS, color): ✅ verified |
-| P2 + P4 | Tapo camera | camera adapter (later) |
+| P2 + P4 | Tapo camera (C200) | #74: pictures, live, ONVIF ✅ verified; settings ✅ then refused by new firmware (#102) |
 | P3 | LG webOS TV (OLED48A1, webOS 6) | #40 reference (SSDP, confirm on TV, secret, TLS pinning, Wake-on-LAN): ✅ verified |
-| P4 | Roborock vacuum | vacuum adapter (later) |
-| P5 | EZVIZ T30B plug | vendor-login step, cloud adapter (later) |
+| P4 | Roborock vacuum (S7) | #74: ✅ verified (local control, rooms, map) |
+| P5 | EZVIZ T30-10B plugs ×2 | #74: ✅ verified (switch, consumption, options) |
 | – | M4 LED (built in) | #40 reference (built-in hardware): ✅ on the adapter interface |
 | – | ESP32-CAM boards | camera work (#43) |
 | P6 | *(to order: Tapo P110M; for Thread a USB Thread radio + a Thread device)* | Matter, #79 |

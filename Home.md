@@ -140,6 +140,8 @@ To maintain a clean tracking environment for development, all project elements a
 * **Device Templates** (#40: template format, setup step types, adapters, the backend-driven wizard, secrets): [[Device-Templates]]
 * **Hub Device Services** (#72: the local MQTT broker with per-device logins, the generic MQTT adapter for Tasmota/WLED, webhooks, WiZ pushes, battery devices, "new device waiting"): [[Hub-Device-Services]]
 * **Scenes and Automations** (#47: scenes, triggers/conditions/steps, loop protection, sunrise/sunset, the log, the touchscreen editor, running scenes from the cloud): [[Automations]]
+* **Vendor Accounts** (#74: signing in once, saved accounts, Roborock vacuum + map, EZVIZ cloud plugs, Tapo camera settings, native Rust decision): [[Vendor-Accounts]]
+* **Cameras** (#43: RTSP/ONVIF and ESP32-CAM, pictures from key frames, live video on the hub's screen with measured CPU, pan/tilt, motion): [[Cameras]]
 * **Device Catalog** (what WiFi/LAN devices the hub can talk to, the six setup patterns, local vs cloud, test devices, adapter priority): [[Device-Catalog]]
 * **IR Blaster** (#42: add it, teach buttons; firmware, protocol, pairing and mutual TLS, testing, what's left): [[IR-Blaster]]
 * **IR LED Strips** (#85: an IR strip as a light: switch, colour chips, brightness steps, colour order; replacing its controller with ESP32 + WLED): [[IR-LED-Strips]]
