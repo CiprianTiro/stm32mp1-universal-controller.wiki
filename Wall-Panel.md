@@ -2,12 +2,12 @@
 
 A **second touchscreen** for the hub, on another machine: the same UI as the
 hub's own screen (`ui_layer`), controlling the hub over the home network.
-First target: a Raspberry Pi 3B+ with the official 7" display.
+First target: a Raspberry Pi 3 (the project's is a **Model B**, Rev 1.2) with the official 7" display.
 
 | Issue | What | Status |
 |---|---|---|
 | [#106](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/106) | **Panel mode** in `ui_layer` (this page) | Done, verified on the DK2 |
-| [#107](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/107) | The Raspberry Pi image (Yocto, low heat) | Next |
+| [#107](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/107) | The Raspberry Pi image (Yocto, low heat) + the landscape home screen | Done (heat measurements with a heatsink: follow-up) |
 | [#110](https://github.com/CiprianTiro/stm32mp1-universal-controller/issues/110) | Audio: a Bluetooth speaker + AirPlay on the Pi | After #107 |
 
 The DK2 stays the **only hub**: devices, automations and the cloud live
@@ -87,6 +87,118 @@ mDNS daemon**. ~100 lines in `panel.rs` with unit tests (name compression,
 a missing address record, garbage and pointer loops). The hub announces
 itself with `hub-wifi`'s `uchub.service`, the same announcement the phone
 app uses.
+
+## 🍓 The Raspberry Pi image (#107)
+
+**One image, nothing else on it:** power on → the hub's UI in panel mode.
+No desktop, no X/Wayland, no GPU stack, no package manager; the only
+service on the network is SSH (development image, key only).
+
+| | |
+|---|---|
+| Build | `cd yocto_layers && ./run_build.sh rpi` → `build-rpi/tmp/deploy/images/raspberrypi3/panel-image-raspberrypi3.rootfs.wic.bz2` |
+| Machine | `raspberrypi3` (**32-bit**): the same ARMv7 Rust target as the DK2, less memory per process on 1 GB; the Cortex-A53 runs it natively |
+| Layers | poky, meta-oe/python/networking, **meta-raspberrypi** (scarthgap, submodule), meta-universal-controller |
+| Settings | `meta-universal-controller/conf/rpi-panel.inc` (pulled in by run_build.sh): config.txt, what's masked out (ST's U-Boot/kernel appends, the M4), image type |
+| Shared | Downloads and sstate with the DK2 build: the first Pi build reused most of it (same `cortexa7` tune family) |
+| Recipes | `panel-image` (the image), `ui-layer-panel` (the panel drop-in), `panel-network`, `panel-hardening`, `panel-tuning` |
+
+**First build, once:** the Raspberry Pi kernel's git repository is huge
+(12.4 M objects) -- about an hour to fetch and unpack the first time,
+then cached.
+
+### Writing the SD card
+
+Raspberry Pi Imager doesn't take `.wic.bz2`: repack it as `.img.gz`
+(`bzcat panel-image-raspberrypi3.rootfs.wic.bz2 | gzip > wall-panel.img.gz`),
+then Imager → *Use custom*. Answer **No** to "OS customisation" (that's
+Raspberry Pi OS's).
+
+### Network
+
+* **Ethernet:** nothing to do (DHCP).
+* **WiFi:** a file `wifi.txt` on the card's `boot` partition (FAT, any
+  computer can write it):
+  ```
+  ssid=MyNetwork
+  password=my secret
+  country=RO
+  ```
+  At the next start `panel-wifi-import` turns it into
+  `/etc/wpa_supplicant/wpa_supplicant-wlan0.conf` (root only, the
+  password hashed) and **deletes** `wifi.txt`. The Pi 3 Model B's WiFi
+  firmware is `linux-firmware-rpidistro-bcm43430` (the 3B+'s is bcm43455;
+  both are in the image).
+
+### How the picture sits: `panel.txt`
+
+The official display mounted with its ribbon on top shows the picture
+upside down; and the DK2's sizes are a little big on 7". Defaults (the
+`10-panel.conf` drop-in): **rotated 180°** (`SLINT_KMS_ROTATION=180`, with
+the touch flipped to match in config.txt: `dtoverlay=vc4-kms-dsi-7inch,invx,invy`)
+and **scale 0.8** (`SLINT_SCALE_FACTOR`). Override without rebuilding in
+`/boot/panel.txt` on the card, e.g. `SLINT_SCALE_FACTOR=1.0` (the UI waits
+for `/boot` to be mounted).
+
+### Heat
+
+The panel ran hot to the touch. What the image does:
+
+| Measure | Where |
+|---|---|
+| CPU at most **1 GHz** (`arm_freq=1000`), **600 MHz at rest** (`arm_freq_min`), `ondemand` governor | rpi-panel.inc, panel-tuning |
+| No 3D: `gpu_mem=64`, the UI draws in software and only when something changes | rpi-panel.inc, Slint |
+| **Bluetooth off** (`disable-bt`) until the speaker (#110) | rpi-panel.inc |
+| **Screen rests:** dimmed after 1 min without a touch, off after 5 min; a touch on the dark screen only wakes it (doesn't also press) | ui_layer `backlight.rs`, udev rule (panel-tuning) |
+| The SoC temperature and throttling flags under Settings → This panel | ui_layer `panel.rs` |
+
+**Measured (2026-10-12/13, Pi 3 Model B, no heatsink, powered from a PC's
+USB port -- undervoltage, `get_throttled 0x50005`):** idle **55-63 °C**,
+CPU 97 % idle at 600 MHz, the UI at 0 % CPU. The heat is the board's own
+(~2 W at rest; the 3B's SoC has no metal cover): software is already
+idle. Safe (it throttles at 80-85 °C), but too hot to hold a finger on.
+**Next:** a stick-on heatsink kit for the Pi 3 (12×13×5 mm on the SoC,
+14×9×6 mm on the USB/Ethernet chip; expect 8-10 °C less) and a proper
+**5 V 3 A** supply -- then the before/after measurements (follow-up).
+
+## 🖼️ The landscape home screen (#107)
+
+On a landscape screen (the panel; an HDMI monitor on the DK2) the home
+screen is laid out for a wall; the DK2's portrait touchscreen is unchanged.
+
+* **Left:** a clock card -- the greeting with a sun or moon, the time
+  (96 px), the date, then the room's **temperature as a headline** and its
+  humidity (a starred sensor first) -- and the **scenes**, two small
+  tiles per row ("All ›" opens the Scenes page). A green dot in the card's
+  corner: the hub is connected (red "Offline" when not).
+* **Right:** **Categories | Rooms**, then a card for each category you
+  have devices in (Lights "3 on", Climate "21.5-26.1 °C", Security
+  "Locked" / "Front door unlocked", Media, Power "1.86 kW", Blinds,
+  Cleaning, Other) or for each room ("2 on • 21.5 °C"). Red outline:
+  something offline or unlocked. Top right: **Scenes, Automations,
+  Settings** as round buttons, and **+** (a dot when a new device was
+  found). No menu bar: every other page has a round Back.
+* **A card opened:** its devices as big tiles, in **pages** (no
+  scrolling: swipe, or tap the dots), each with its room and the **›**
+  to its controls; tap = on/off, hold = controls. Lights: **All off**.
+* **A light's controls:** a tall brightness **pill** in the light's own
+  colour that changes the light **while the finger moves** (every 150 ms
+  at most), eight colours and Warm / Neutral / Daylight whites -- like
+  the phone app.
+
+Code: `ui/app.slint` (`wide`), `ui/tiles.slint` (CategoryGrid, paged
+TileGrid), `ui/home.slint` (SceneTile, PillLevel), `src/tiles.rs`
+(`categories`, `room_cards`, `climate`), `src/zones.rs` (`clock_card`).
+
+## 🛠️ Updating a panel during development
+
+No reflash: build just the UI for the Pi and copy it over SSH --
+```
+docker compose exec -T yocto-builder bash -c "cd /home/builder/workspace && source poky/oe-init-build-env build-rpi && bitbake ui-layer"
+scp build-rpi/tmp/work/*/ui-layer/1.0/image/usr/bin/ui-layer root@<panel>:/usr/bin/ui-layer && ssh root@<panel> systemctl restart ui-layer
+```
+It lives on the card until the next image is written. Real updates over
+the network, with a fallback: #16 (RAUC).
 
 ## 🔒 Sandbox
 
