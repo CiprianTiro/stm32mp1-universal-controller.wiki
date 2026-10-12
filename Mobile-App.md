@@ -112,8 +112,10 @@ registrar).
 | `test/automations_test.dart` | Automations as the wiki describes them |
 
 **Verified on hardware (2026-10-12):** iPhone (iOS 27) against the DK2:
-connected and paired, devices controlled, scenes run from the app and the
-Roborock map fetched through the saved account (both seen in the hub's log).
+found by mDNS and paired, devices controlled, scenes run from the app, the
+Roborock map fetched through the saved account, and **first-time setup over
+Bluetooth**: paired and joined the home WiFi in 4 s (all seen in the hub's
+log).
 
 ## 🐛 Bugs found
 
@@ -131,3 +133,10 @@ Roborock map fetched through the saved account (both seen in the hub's log).
 * **Back in the wizard seemed to do nothing** when the previous step runs by
   itself (a test, waiting for the device): it ran again and led forward.
   Back now skips such steps, as on the hub's screen (#95).
+* **"Wrong password" in Bluetooth setup.** The hub's log showed the Bluetooth
+  part working (paired) and the router refusing the key
+  (`4-Way Handshake failed`): the password had been mistyped. Hardened anyway:
+  the WiFi name and password fields take exactly what's typed (no
+  suggestions, no iOS smart quotes or dashes, also with the password shown),
+  and a space at either end gets a warning. A failed attempt still leaves its
+  pairing on the hub: remove it under Settings → Paired devices.
