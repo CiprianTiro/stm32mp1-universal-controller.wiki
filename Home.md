@@ -136,6 +136,7 @@ To maintain a clean tracking environment for development, all project elements a
 * **Debugging `backend-daemon`** (status/logs, `ps` on BusyBox, checking CPU core, memory mapping): [[Debugging-Backend-Daemon]]
 * **DK2 Boot Chain (flashing vs. network boot):** [[Boot-Chain]]
 * **Device Model and Protocol v2** (capabilities, validation, the WebSocket API the app uses, AWS shadow format, migration): [[Device-Model]]
+* **Mobile App** (#48: Flutter for iPhone and Android, finding and pairing with the hub, every device type, the wizard with vendor logins, scenes and automations, building for iPhone, tests): [[Mobile-App]]
 * **Local Security** (pairing with code/QR, per-client keys, `wss://`, certificate pinning, Remove): [[Local-Security]]
 * **Device Templates** (#40: template format, setup step types, adapters, the backend-driven wizard, secrets): [[Device-Templates]]
 * **Hub Device Services** (#72: the local MQTT broker with per-device logins, the generic MQTT adapter for Tasmota/WLED, webhooks, WiZ pushes, battery devices, "new device waiting"): [[Hub-Device-Services]]
