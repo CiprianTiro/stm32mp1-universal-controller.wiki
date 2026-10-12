@@ -116,3 +116,5 @@ right content.
   Today every paired client can do everything except the hub-only actions.
 - Control from **outside the home** (#49): through AWS with user accounts,
   building on this pairing.
+
+**Wall panels (#106)** pair the same way, as kind `panel`: no camera, so the panel shows the hub's certificate to compare **before** sending the code. See [[Wall-Panel]].
