@@ -241,11 +241,15 @@ signed OTA, mDNS, BLE provisioning.
 | `ir_tx.c` / `ir_rx.c` | RMT send (38 kHz carrier, 33 % duty) / receive (1 MHz, frame ends after 20 ms silence) |
 | `ir_nec.c` | NEC encode/decode (the most common protocol: LG TVs, LED strips) |
 | `ir_service.c` | one owner of the IR hardware: one send at a time, **echo** detection (our own LEDs heard by our receiver are never taken as a remote press), noise filter |
-| `identity.c` | key, certificate, pairing code, the paired hub (NVS) |
-| `wifi.c` | joins the network, reconnects with back-off |
-| `provision.c` | WiFi setup over Bluetooth (Espressif `network_provisioning`, security 2); the BOOT button (5 s = forget WiFi) |
-| `hub_link.c` | mDNS, TLS server, pairing, requests, "heard" events |
+| `ir_link.c` | the blaster's requests on the hub connection: `send`, `learn`, "heard" events |
 | `code_json.c` | codes ↔ JSON (`nec` or `raw`) |
+
+**Since #86** identity, WiFi, Bluetooth setup, the hub link (mDNS, TLS,
+pairing, `hello`/`ping`/`unpair`) and the basic console commands are shared
+with the [[Room-Sensor]], in `firmware_common/uc_addon/` (`identity.c`,
+`wifi.c`, `provision.c`, `hub_link.c`, `addon_console.c`). The blaster kept
+its names (`irb-`, `_uc-irblaster`, `uc-irb-pair-v1`), so a paired blaster
+keeps working. On the hub, `adapters/addon.rs` holds the shared part.
 
 ```bash
 make build-ir        # compile

@@ -146,6 +146,7 @@ To maintain a clean tracking environment for development, all project elements a
 * **Cameras** (#43: RTSP/ONVIF and ESP32-CAM, pictures from key frames, live video on the hub's screen with measured CPU, pan/tilt, motion): [[Cameras]]
 * **Device Catalog** (what WiFi/LAN devices the hub can talk to, the six setup patterns, local vs cloud, test devices, adapter priority): [[Device-Catalog]]
 * **IR Blaster** (#42: add it, teach buttons; firmware, protocol, pairing and mutual TLS, testing, what's left): [[IR-Blaster]]
+* **Room Sensor** (#86: temperature/humidity add-on, which chip is on the board (a "GY-SHT21" that was an HDC1080), keeping it cool, the firmware shared with the IR blaster): [[Room-Sensor]]
 * **IR LED Strips** (#85: an IR strip as a light: switch, colour chips, brightness steps, colour order; replacing its controller with ESP32 + WLED): [[IR-LED-Strips]]
 * **IR Blaster Hardware** (#42: ESP32-S3 breadboard schematic, parts, which leg is which, checks before power-up): [[IR-Blaster-Hardware]]
 * **Design System** (design tokens in `tokens.json`, light/dark/auto + accent + density presets, the hub's time zone, what the Flutter app must match): [[Design-System]]
