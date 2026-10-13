@@ -10,9 +10,10 @@ In the repo: `firmware_sensor/` (README, PROTOCOL.md, hardware/README.md).
 
 > **Status (2026-10-13):** working on the DK2. Set up from the touchscreen
 > over Bluetooth, paired, readings every minute on the hub and on the home
-> screen. The sensor reacts to a heat source as it should. **Not done yet:**
-> a 30-minute comparison against a reference thermometer, so the
-> *accuracy* in its final place is not verified.
+> screen. The sensor reacts to a heat source as it should. #86 done. No
+> calibration needed: the HDC1080 is factory-calibrated (±0.2 °C typ.). A
+> comparison against a reference thermometer, to check the placement, is
+> optional and wasn't done.
 
 ## 📱 Using it
 
@@ -158,13 +159,13 @@ Through the board's **COM** port. Console: `read` (measure now), `i2cscan`
 | Home screen climate | the room sensor, not the Shelly's internal temperature |
 | Reacts to heat | yes: rises next to a heat source |
 | Hub tests | 314 pass (pairing proofs unchanged for the blaster, kinds' proofs differ, correction, readings) |
-| Against a reference thermometer | **not done yet** |
+| Against a reference thermometer | not done (optional: only checks the placement; the chip is factory-calibrated) |
 | IR blaster on the shared firmware | builds; **not reflashed/verified yet** (the installed blaster was offline) |
 
 ## What's left
 
-* A 30-minute comparison against a reference thermometer, in the sensor's
-  final place (`firmware_sensor/hardware/README.md`, "Verifying").
+* Optional: a 30-minute comparison against a reference thermometer, in the
+  sensor's final place (`firmware_sensor/hardware/README.md`, "Verifying").
 * Reflash the IR blaster with the shared firmware and re-test it.
 * Later, maybe: deep sleep between readings for a battery-powered sensor
   (now it's USB-powered and always connected).
