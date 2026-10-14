@@ -24,7 +24,7 @@ every report also carries the hub's health (`system` section).
                     TLS 1.3, port 8883, both sides show a certificate
  DK2 (thing "dk2-01") ◀══════════════════════════════════════▶ broker
   backend_daemon/mqtt.rs                                       (AWS IoT Core; Mosquitto for dev)
-   │  hub health:  $aws/things/dk2-01/shadow/update                 (classic shadow, every 10 s)
+   │  hub health:  $aws/things/dk2-01/shadow/update                 (classic shadow, hourly + on alarm, #108)
    │  per device:  $aws/things/dk2-01/shadow/name/<id>/update       (named shadow, on change)
    │  listens:     $aws/things/dk2-01/shadow/name/+/update/delta    commands
    │               $aws/things/dk2-01/shadow/name/+/get/accepted    pending commands after reconnect
@@ -59,7 +59,8 @@ the hub's device list.
 | What happens | What the board does |
 |---|---|
 | A device changes (touchscreen, LAN, cloud) | Publishes **only that device's** named shadow, within ~1 s |
-| Nothing changes | Devices aren't repeated; only the classic `system` report goes out every 10 s (`MQTT_REPORT_INTERVAL`) |
+| Nothing changes | Devices aren't repeated; only the classic `system` report goes out, **hourly** (`MQTT_REPORT_INTERVAL`), or at once on an alarm (see [Cost](#-cost-staying-at-000-108)) |
+| Only a device's **readings** change (watts, temperature, a cleaning vacuum's battery) | Held back: at most one report per device every **6 h** (`MQTT_READINGS_INTERVAL`); any other change sends at once with the latest readings (#108) |
 | (Re)connect | Sends every device, **asks each shadow for pending commands** (`get`), deletes shadows of devices removed while offline, and removes the old `devices` map from the classic shadow (one-time migration from #26/#29) |
 | Delta on `name/<id>/update/delta` | Turns each `desired.capabilities.<cap>` into a command through `control.rs` (same checks as the touchscreen; `ld7` → M4), then reports and clears `desired`. Since #34, see [[Device-Model]] |
 | **Shadow deleted in AWS** (console) | Removes the device from the hub: gone from the touchscreen and LAN clients too |
@@ -163,6 +164,64 @@ report is built**. A script that connects, sends one message and closes
 right away is usually gone by then, so only long-lived clients (the UI, an
 open phone app) show up.
 
+## 💶 Cost: staying at $0.00 (#108)
+
+**What AWS bills** (Billing → Bills, Oct 1–14 2026, before the change:
+$0.32 + $0.05 tax, everything in *IoT, EU (Frankfurt)*):
+
+| Line | Count | Cost |
+|---|---|---|
+| Device Shadow operations ($1.50/M) | 83,760 | $0.13 |
+| Messages ($1.20/M, per 5 KB) | 95,596 | $0.11 |
+| Rules triggered + actions ($0.18/M each) | 82,946 each | $0.02 |
+| Connection minutes ($0.096/M) | 6,986 | $0.00 |
+
+CloudWatch, S3 and Glue were $0.00. **MQTT keep-alive pings are not billed**
+(AWS pricing page), so the 30 s keep-alive stays. Each report to a shadow
+costs one message + one shadow update + one rule trigger and action: about
+**$3 per million**. For the invoice to round to $0.00 the hub has to stay
+under roughly **1,500 reports a month** (~50 a day).
+
+**Where they came from:** measured with the hub's own count (see below):
+
+| Source | Before | Now |
+|---|---|---|
+| Hub health (classic shadow) | every 10 s (~260k/month) | hourly + at once on an alarm |
+| Shelly plug: watts/voltage/current change on every poll | every ~10 s (~250k/month) | ≤ 4 a day |
+| Roborock while cleaning: battery, minutes | every 5 s | ≤ 4 a day (state changes still instant) |
+| Room sensor: temperature, humidity | every minute | ≤ 4 a day |
+
+**The rules** (`mqtt.rs`, `shadow.rs`, `health.rs`):
+
+* **Instant, as before:** everything a person or an automation changes
+  (on/off, brightness, colour, volume, thermostat target/mode, vacuum
+  started/docked/error), online/offline, name, room, devices added/removed.
+* **Readings, at most every 6 h per device** (`MQTT_READINGS_INTERVAL`,
+  seconds): the `sensor` and `energy` capabilities, a vacuum's `battery`,
+  `minutes`, `parts`, `totals`, a climate device's `current` temperature
+  (`shadow::READING_CAPABILITIES` / `READING_FIELDS`). They ride along with
+  any instant report, so they're often fresher.
+* **Hub health hourly** (`MQTT_REPORT_INTERVAL`, seconds), and at once
+  (checked locally every 30 s, `health::Significant`) when: the M4 stops or
+  starts, the SoC goes above 75 °C or back below 70 °C (a gap, so it
+  doesn't flap), the rootfs or userfs reaches 90 %, or the device count
+  changes. A new network link or a restart reconnects, and every reconnect
+  reports anyway.
+* **Only the cloud's copy is paced.** The touchscreen, the wall panel, the
+  phone on the LAN and automations get every reading live.
+
+Back to the old behaviour for debugging, in `/etc/default/backend-daemon`:
+`MQTT_REPORT_INTERVAL=10` and `MQTT_READINGS_INTERVAL=1`.
+
+**Watching it:** once an hour the hub logs what it sent, per shadow:
+
+```
+journalctl -u backend-daemon | grep "mqtt: sent in the last"
+mqtt: sent in the last 60 min: 9 (hub 1, wiz-light 4, shelly-plug 2, ...)
+```
+
+A device that shows up with dozens per hour is the next thing to look at.
+
 ## 📈 Graphs in AWS: the CloudWatch dashboard
 
 The shadow page only shows the latest JSON. For graphs over time, every
@@ -177,7 +236,9 @@ board ──report──▶ AWS IoT shadow ──update/accepted──▶ IoT Ru
 the *whole* report and never has to change. A field added to the board later
 (a new `system` value, a new device) is stored automatically and can be
 graphed by just adding a widget, including data recorded before anyone thought
-of graphing it. Cost: ~1 KB per 10 s ≈ 260 MB/month, inside the free 5 GB.
+of graphing it. Log volume: one health report an hour since #108 (was every
+10 s, ~260 MB/month), far inside the free 5 GB. In the widget queries,
+`bin(1h)` now fits the health data better than `bin(1m)`.
 The trade-off: alarms ("email me above 70 °C") need an extra *metric filter*
 on the log group (not set up yet).
 
